@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% block title %}{{ t('limits_title') }} — {{ name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ t('limits_title') }}</h1>
+  <a class="btn ghost" href="{{ url_for('project', name=name) }}">← {{ name }}</a>
+</div>
+
+{% with msgs = get_flashed_messages() %}
+  {% if msgs %}<div class="flash">{% for m in msgs %}<div>{{ m }}</div>{% endfor %}</div>{% endif %}
+{% endwith %}
+
+{# ---------------------------------------------------------------- isolation #}
+<section class="card">
+  <h2>{{ t('iso_status') }}</h2>
+  {% if caps.isolation.docker %}
+    <p class="ok-line">✔ {{ t('iso_available') }}</p>
+    <p class="muted">{{ t('iso_reason_docker_ok') }}</p>
+  {% else %}
+    <p class="warn-line">⚠ {{ t('iso_unavailable') }}</p>
+    <p class="muted">{{ t('iso_reason_no_docker') }}</p>
+  {% endif %}
+
+  <table class="table">
+    <tr>
+      <th>{{ t('iso_process') }}</th>
+      <td>{{ status }}</td>
+    </tr>
+    {% if container and container.available %}
+    <tr>
+      <th>{{ t('iso_docker') }}</th>
+      <td>
+        {% if container.running %}
+          <span class="chip ok">{{ t('iso_container_running') }}</span>
+          <code>{{ container.name }}</code> <span class="muted">{{ container.image }}</span>
+        {% else %}
+          <span class="chip">{{ t('iso_container_stopped') }}</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endif %}
+  </table>
+
+  {% if caps.isolation.docker %}
+  <div class="btn-row">
+    <button class="btn" data-iso="start">{{ t('iso_start') }}</button>
+    <button class="btn ghost" data-iso="stop">{{ t('iso_stop') }}</button>
+    <button class="btn ghost" data-iso="remove">{{ t('iso_remove') }}</button>
+    <button class="btn ghost" data-iso="logs">{{ t('logs') }}</button>
+  </div>
+  <pre id="iso-out" class="console" hidden></pre>
+  {% endif %}
+</section>
+
+{# ---------------------------------------------------------------- limits form #}
+<section class="card">
+  <h2>{{ t('limits_title') }}</h2>
+  <form method="post" action="{{ url_for('save_limits', name=name) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grid">
+      <label>{{ t('limits_memory') }}
+        <input type="number" name="memory_mb" min="0" step="1"
+               value="{{ limits.memory_mb or '' }}" placeholder="0">
+      </label>
+      <label>{{ t('limits_cpu') }}
+        <input type="number" name="cpu_seconds" min="0" step="1"
+               value="{{ limits.cpu_seconds or '' }}" placeholder="0">
+      </label>
+      <label>{{ t('limits_nproc') }}
+        <input type="number" name="nproc" min="0" step="1"
+               value="{{ limits.nproc or '' }}" placeholder="0">
+      </label>
+      <label>{{ t('limits_nofile') }}
+        <input type="number" name="nofile" min="0" step="1"
+               value="{{ limits.nofile or '' }}" placeholder="0"
+               {% if not caps.open_files.supported %}disabled{% endif %}>
+        {% if not caps.open_files.supported %}
+          <small class="muted">{{ caps.open_files.reason }}</small>
+        {% endif %}
+      </label>
+      <label>{{ t('limits_disk') }}
+        <input type="number" name="disk_mb" min="0" step="1"
+               value="{{ limits.disk_mb or '' }}" placeholder="0">
+      </label>
+      <label>{{ t('iso_status') }}
+        <select name="isolation">
+          <option value="process" {% if limits.isolation != 'docker' %}selected{% endif %}>{{ t('iso_process') }}</option>
+          <option value="docker" {% if limits.isolation == 'docker' %}selected{% endif %}
+                  {% if not caps.isolation.docker %}disabled{% endif %}>{{ t('iso_docker') }}</option>
+        </select>
+      </label>
+      <label>{{ t('limits_image') }}
+        <select name="image">
+          {% for img in images %}
+          <option value="{{ img.image }}"
+            {% if (limits.image or default_image) == img.image %}selected{% endif %}>
+            {{ img.image }} — {{ img.label }}
+          </option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="check">
+        <input type="checkbox" name="network" value="1" {% if limits.network %}checked{% endif %}>
+        {{ t('limits_network') }}
+      </label>
+    </div>
+    <p class="muted">{{ t('limits_zero_hint') }}</p>
+    <p class="muted">{{ t('iso_docker_hint') }}</p>
+    <button class="btn" type="submit">{{ t('limits_save') }}</button>
+  </form>
+</section>
+
+{# ---------------------------------------------------------------- usage #}
+<section class="card">
+  <h2>{{ t('usage_title') }}</h2>
+  <table class="table" id="usage-table">
+    <tr>
+      <th>{{ t('usage_memory') }}</th>
+      <td><span id="u-mem">—</span>
+        {% if limits.memory_mb %}<span class="muted">/ {{ limits.memory_mb }} MB</span>{% else %}<span class="muted">{{ t('usage_no_limit') }}</span>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th>{{ t('usage_cpu') }}</th>
+      <td><span id="u-cpu">—</span>
+        {% if limits.cpu_seconds %}<span class="muted">/ {{ limits.cpu_seconds }}s</span>{% else %}<span class="muted">{{ t('usage_no_limit') }}</span>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th>{{ t('usage_processes') }}</th>
+      <td><span id="u-proc">—</span>
+        {% if limits.nproc %}<span class="muted">/ {{ limits.nproc }}</span>{% else %}<span class="muted">{{ t('usage_no_limit') }}</span>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th>{{ t('usage_disk') }}</th>
+      <td>
+        <span id="u-disk">{{ usage.used_mb }} MB</span>
+        {% if usage.limit_mb %}
+          <span class="muted">/ {{ usage.limit_mb }} MB ({{ usage.percent }}%)</span>
+        {% else %}
+          <span class="muted">{{ t('usage_no_limit') }}</span>
+        {% endif %}
+        {% if usage.exceeded %}<span class="chip bad">{{ t('quota_exceeded') }}</span>{% endif %}
+      </td>
+    </tr>
+  </table>
+</section>
+
+{# ---------------------------------------------------------------- capabilities #}
+<section class="card">
+  <h2>{{ t('caps_title') }}</h2>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>{{ t('status') }}</th>
+        <th>{{ t('caps_mechanism') }}</th>
+        <th>{{ t('caps_caveat') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for key, label in [
+        ('memory', t('caps_memory')),
+        ('cpu_time', t('caps_cpu_time')),
+        ('cpu_share', t('caps_cpu_share')),
+        ('processes', t('caps_processes')),
+        ('open_files', t('caps_open_files')),
+        ('disk_quota', t('caps_disk'))
+      ] %}
+      {% set cap = caps[key] %}
+      <tr>
+        <td>
+          {% if cap.supported %}
+            <span class="chip ok">{{ label }} — {{ t('caps_supported') }}</span>
+          {% else %}
+            <span class="chip bad">{{ label }} — {{ t('caps_unsupported') }}</span>
+          {% endif %}
+        </td>
+        <td class="muted">{{ cap.mechanism or '—' }}</td>
+        <td class="muted">{{ cap.reason or cap.caveat or '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<script>
+(function () {
+  const name = {{ name|tojson }};
+  const base = "/p/" + encodeURIComponent(name);
+
+  function setText(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  }
+
+  async function refresh() {
+    try {
+      const r = await apiFetch(base + "/api/usage");
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.live && d.live.running) {
+        setText("u-mem", (d.live.memory_mb ?? "—") + " MB");
+        setText("u-cpu", (d.live.cpu_percent ?? "—") + " %");
+        setText("u-proc", d.live.processes ?? "—");
+      } else {
+        setText("u-mem", {{ t('usage_not_running')|tojson }});
+        setText("u-cpu", "—");
+        setText("u-proc", "—");
+      }
+      if (d.disk) {
+        setText("u-disk", d.disk.used_mb + " MB");
+      }
+    } catch (e) { /* a transient failure must not break the page */ }
+  }
+
+  document.querySelectorAll("[data-iso]").forEach(function (btn) {
+    btn.addEventListener("click", async function () {
+      const action = btn.dataset.iso;
+      const out = document.getElementById("iso-out");
+      out.hidden = false;
+      out.textContent = "…";
+      try {
+        const body = new FormData();
+        body.append("action", action);
+        const r = await apiFetch(base + "/api/isolation", { method: "POST", body: body });
+        const d = await r.json();
+        out.textContent = d.logs || JSON.stringify(d, null, 2);
+      } catch (e) {
+        out.textContent = String(e);
+      }
+      refresh();
+    });
+  });
+
+  refresh();
+  setInterval(refresh, 4000);
+})();
+</script>
+{% endblock %}

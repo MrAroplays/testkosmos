@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · {{ t('terminal_title') }} · {{ app_name }}{% endblock %}
+{% block crumb %}<a href="/">{{ t('projects') }}</a> <span>/</span> <a href="/p/{{ name }}">{{ name }}</a> <span>/</span> {{ t('terminal_title') }}{% endblock %}
+{% block content %}
+
+<section class="page-head">
+  <div>
+    <h1>{{ t('terminal_title') }}</h1>
+    <p class="muted">{{ t('terminal_sub') }}</p>
+  </div>
+  <div class="head-actions">
+    <span class="badge big {{ status }}"><span class="dot"></span>{{ t('running') if status == 'running' else t('stopped') }}</span>
+    <a class="btn ghost" href="/p/{{ name }}">{{ t('back_to_project') }}</a>
+  </div>
+</section>
+
+{% if not enabled %}
+<div class="alert">{{ t('terminal_disabled') }}</div>
+{% else %}
+<section class="panel term-panel">
+  <div class="panel-head">
+    <h2>{{ t('terminal_title') }}</h2>
+    <div class="console-actions">
+      <button class="btn ghost small" id="term-clear" type="button">{{ t('clear') }}</button>
+    </div>
+  </div>
+
+  <div class="term-note">
+    {{ t('terminal_note') }}
+    <code>{{ commands|join(' · ') }}</code>
+  </div>
+
+  <pre id="term-out" class="console term-out"></pre>
+
+  <form id="term-form" class="term-input" autocomplete="off">
+    <span class="prompt">{{ name }} $</span>
+    <input id="term-cmd" name="command" placeholder="{{ t('terminal_placeholder') }}"
+           spellcheck="false" autocomplete="off" autofocus>
+    <button class="btn primary" type="submit">{{ t('run') }}</button>
+  </form>
+  <div class="term-hint muted">{{ t('terminal_hint') }}</div>
+</section>
+{% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+{% if enabled %}
+<script>
+(function(){
+  const out = document.getElementById('term-out');
+  const form = document.getElementById('term-form');
+  const input = document.getElementById('term-cmd');
+  const clearBtn = document.getElementById('term-clear');
+  const history = [];
+  let hIndex = -1;
+  let busy = false;
+
+  function write(text, cls){
+    const span = document.createElement('span');
+    if(cls) span.className = cls;
+    span.textContent = text;
+    out.appendChild(span);
+    out.scrollTop = out.scrollHeight;
+  }
+
+  clearBtn.addEventListener('click', () => { out.textContent = ''; });
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const command = input.value.trim();
+    if(!command || busy) return;
+    busy = true;
+    history.push(command); hIndex = history.length;
+    input.value = '';
+    write('\n$ ' + command + '\n', 'term-cmd-echo');
+
+    const body = new URLSearchParams();
+    body.set('command', command);
+    try{
+      const res = await apiFetch('/p/{{ name }}/api/terminal', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: body.toString()
+      });
+      const data = await res.json();
+      if(data.error){
+        write(data.error + '\n', 'term-err');
+      } else {
+        write(data.output || '', data.code === 0 ? '' : 'term-err');
+        if(data.timed_out) write('[timed out]\n', 'term-err');
+        write('[' + data.code + ' · ' + data.duration + 's]\n', 'term-meta');
+      }
+    }catch(e){
+      write('request failed: ' + e + '\n', 'term-err');
+    }
+    busy = false;
+    input.focus();
+  });
+
+  input.addEventListener('keydown', (ev) => {
+    if(ev.key === 'ArrowUp'){
+      if(hIndex > 0){ hIndex--; input.value = history[hIndex] || ''; }
+      ev.preventDefault();
+    } else if(ev.key === 'ArrowDown'){
+      if(hIndex < history.length - 1){ hIndex++; input.value = history[hIndex] || ''; }
+      else { hIndex = history.length; input.value = ''; }
+      ev.preventDefault();
+    }
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

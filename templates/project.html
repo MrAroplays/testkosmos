@@ -1,0 +1,546 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · {{ app_name }}{% endblock %}
+{% block crumb %}<a href="/">{{ t('projects') }}</a> <span>/</span> <strong>{{ name }}</strong>{% endblock %}
+{% block content %}
+
+{# ---- header: identity, live status, the two actions that matter ---- #}
+<section class="page-head">
+  <div>
+    <h1>{{ name }}</h1>
+    <p class="muted" id="proj-sub">
+      {{ t('project_workspace') }}
+      · {{ files|length }} {{ t('proj_meta_files') }}
+      · {{ t('proj_meta_entry') }}: <span class="mono">{{ entry or '—' }}</span>
+    </p>
+  </div>
+  <div class="head-actions">
+    <span class="badge big {{ status }}" id="status-badge">
+      <span class="dot"></span><span id="status-text">{{ t('running') if status == 'running' else t('stopped') }}</span>
+    </span>
+    <a class="btn ghost" href="/p/{{ name }}/files">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      {{ t('files_title') }}
+    </a>
+    <a class="btn ghost" href="/p/{{ name }}/download">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12M7 11l5 5 5-5M4 21h16"/></svg>
+      {{ t('export_zip') }}
+    </a>
+  </div>
+</section>
+
+{# ---- the tool strip: every project surface in one row ---- #}
+<nav class="tool-strip panel" aria-label="{{ t('proj_tools') }}">
+  <a class="tool-link" href="/p/{{ name }}/terminal">
+    <svg viewBox="0 0 24 24" class="ico"><path d="M4 5h16v14H4zM7 9l3 3-3 3M13 15h4"/></svg>
+    {{ t('tool_terminal') }}
+  </a>
+  <a class="tool-link" href="/p/{{ name }}/git">
+    <svg viewBox="0 0 24 24" class="ico"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6H14a4 4 0 0 1 4 4v0"/></svg>
+    {{ t('tool_git') }}
+  </a>
+  <a class="tool-link" href="/p/{{ name }}/deploys">
+    <svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+    {{ t('tool_deploys') }}
+  </a>
+  <a class="tool-link" href="/p/{{ name }}/env">
+    <svg viewBox="0 0 24 24" class="ico"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+    {{ t('tool_env') }}
+  </a>
+  <a class="tool-link" href="/p/{{ name }}/logs/view">
+    <svg viewBox="0 0 24 24" class="ico"><path d="M4 5h16v14H4zM7 9h10M7 13h10M7 17h6"/></svg>
+    {{ t('tool_logs') }}
+  </a>
+  <a class="tool-link" href="/p/{{ name }}/backups">
+    <svg viewBox="0 0 24 24" class="ico"><path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>
+    {{ t('tool_backups') }}
+  </a>
+  <a class="tool-link" href="/p/{{ name }}/limits">
+    <svg viewBox="0 0 24 24" class="ico"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+    {{ t('tool_limits') }}
+  </a>
+  <a class="tool-link" href="/p/{{ name }}/schedules">
+    <svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    {{ t('tool_schedules') }}
+  </a>
+</nav>
+
+{# ---- control bar: run / restart / stop / autostart ---- #}
+<section class="control-bar panel">
+  <form method="post" action="/p/{{ name }}/run" class="ctl">
+    <div class="field">
+      <label for="entry-input">{{ t('entry_file') }}</label>
+      <input id="entry-input" name="entry" value="{{ entry }}" placeholder="main.py">
+    </div>
+    <button class="btn primary">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M7 4l13 8-13 8V4z"/></svg>
+      {{ t('run') }}
+    </button>
+  </form>
+  <form method="post" action="/p/{{ name }}/restart" class="ctl-inline">
+    <input type="hidden" name="entry" value="{{ entry }}">
+    <button class="btn ghost">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6"/></svg>
+      {{ t('restart') }}
+    </button>
+  </form>
+  <form method="post" action="/p/{{ name }}/stop" class="ctl-inline" onsubmit="return confirm('{{ t('confirm_stop') }}')">
+    <button class="btn danger">
+      <svg viewBox="0 0 24 24" class="ico"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      {{ t('stop') }}
+    </button>
+  </form>
+  <form method="post" action="/p/{{ name }}/autostart" class="ctl-inline">
+    <input type="hidden" name="entry" value="{{ entry }}">
+    <button class="btn ghost {% if autostart %}active-toggle{% endif %}">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6"/></svg>
+      {{ t('autostart_on') if autostart else t('autostart_off') }}
+    </button>
+  </form>
+</section>
+
+{# ---- tabs: console, files, settings ---- #}
+<div class="tabs" role="tablist">
+  <button class="tab active" data-tab="console" role="tab">{{ t('proj_console') }}</button>
+  <button class="tab" data-tab="files" role="tab">{{ t('proj_files') }} <span class="tab-count">{{ files|length }}</span></button>
+  <button class="tab" data-tab="settings" role="tab">{{ t('proj_settings') }}</button>
+</div>
+
+<!-- Console -->
+<section class="tab-pane active" id="pane-console">
+  <div class="panel console-panel">
+
+    {# status bar: what the process is doing, for how long, and how it ended #}
+    <div class="con-status" id="con-status">
+      <span class="badge {{ status }}" id="con-badge"><span class="dot"></span><span id="con-state">{{ t('running') if status == 'running' else t('stopped') }}</span></span>
+
+      {# four readouts, each a labelled cell: the label sits above the value so
+         the row stays legible in RTL instead of running the words together #}
+      <div class="con-stats">
+        <span class="con-meta">
+          <span class="con-label">{{ t('con_uptime') }}</span>
+          <span class="con-value mono" id="con-uptime">—</span>
+        </span>
+        <span class="con-meta">
+          <span class="con-label">{{ t('con_pid') }}</span>
+          <span class="con-value mono" id="con-pid">{{ pid or '—' }}</span>
+        </span>
+        <span class="con-meta">
+          <span class="con-label">{{ t('con_exit') }}</span>
+          <span class="con-value mono" id="con-exit">{{ last_exit if (last_exit is not none and status != 'running') else '—' }}</span>
+        </span>
+        <span class="con-meta">
+          <span class="con-label">{{ t('con_inputs') }}</span>
+          <span class="con-value mono" id="con-inputs">0</span>
+        </span>
+      </div>
+
+      <span class="live-dot" id="live-dot"><span class="dot"></span> {{ t('live') }}</span>
+    </div>
+
+    <div class="con-toolbar">
+      <label class="con-check"><input type="checkbox" id="autoscroll" checked> {{ t('con_autoscroll') }}</label>
+      <button class="btn ghost small" id="btn-copy" type="button">{{ t('con_copy') }}</button>
+      <button class="btn ghost small" id="btn-clear" type="button">{{ t('con_clear') }}</button>
+      <span class="con-spacer"></span>
+      <a class="btn ghost small" href="/p/{{ name }}/logs/view">{{ t('tool_logs') }}</a>
+    </div>
+
+    <pre id="log" class="console">{{ log if log else t('no_output') }}</pre>
+
+    {# the input area: only meaningful while the program is asking something #}
+    <div class="con-input-wrap" id="con-input-wrap">
+      <div class="con-prompt" id="con-prompt">
+        <span class="con-prompt-icon">?</span>
+        <span id="con-prompt-text">{{ t('con_waiting_hint') }}</span>
+      </div>
+      <form class="con-input-row" id="con-form" autocomplete="off">
+        <input id="con-line" name="line" type="text" autocomplete="off"
+               spellcheck="false" autocapitalize="off"
+               placeholder="{{ t('con_input_placeholder') }}" disabled>
+        <button class="btn primary" id="con-send" type="submit" disabled>
+          <svg viewBox="0 0 24 24" class="ico"><path d="M4 12h16M14 6l6 6-6 6"/></svg>
+          {{ t('con_send') }}
+        </button>
+      </form>
+      <p class="con-note" id="con-note">{{ t('con_secret_note') }}</p>
+    </div>
+
+  </div>
+</section>
+
+<!-- Files -->
+<section class="tab-pane" id="pane-files">
+  <section class="panel fm-panel">
+    {% include "_filemanager.html" %}
+  </section>
+</section>
+
+<!-- Settings -->
+<section class="tab-pane" id="pane-settings">
+  <div class="two-col">
+    <section class="panel">
+      <div class="panel-head"><h2>{{ t('overview') }}</h2></div>
+      <dl class="kv">
+        <dt>{{ t('project') }}</dt><dd>{{ name }}</dd>
+        <dt>{{ t('status') }}</dt><dd><span class="badge {{ status }}"><span class="dot"></span>{{ t('running') if status == 'running' else t('stopped') }}</span></dd>
+        <dt>{{ t('proj_meta_entry') }}</dt><dd class="mono">{{ entry or '—' }}</dd>
+        <dt>{{ t('proj_meta_venv') }}</dt><dd>{% if has_venv %}<span class="badge ok">{{ t('proj_meta_ready') }}</span>{% else %}<span class="muted">{{ t('proj_meta_missing') }}</span>{% endif %}</dd>
+        <dt>{{ t('proj_meta_deps') }}</dt><dd><span class="badge {{ install }}" id="install-badge">{{ install }}</span></dd>
+        <dt>{{ t('proj_meta_autostart') }}</dt><dd>{% if autostart %}<span class="badge ok">{{ t('proj_meta_on') }}</span>{% else %}<span class="muted">{{ t('proj_meta_off') }}</span>{% endif %}</dd>
+        <dt>{{ t('proj_meta_files') }}</dt><dd>{{ files|length }}</dd>
+      </dl>
+      <div class="divider"></div>
+      <div class="panel-head"><h2>{{ t('quick_start') }}</h2></div>
+      <ol class="steps vertical">
+        <li class="{% if files %}done{% endif %}"><span class="step-num">1</span><span>{{ t('step_upload') }}</span></li>
+        <li class="{% if has_venv %}done{% endif %}"><span class="step-num">2</span><span>{{ t('step_install') }}</span></li>
+        <li class="{% if status == 'running' %}done{% endif %}"><span class="step-num">3</span><span>{{ t('step_run') }}</span></li>
+      </ol>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>{{ t('dependencies') }}</h2>
+        <span class="badge {{ install }}">{{ install }}</span>
+      </div>
+      <p class="muted">{{ t('dependencies_hint') }}</p>
+      {% if has_requirements %}<div class="note ok-note">requirements.txt ✓</div>{% endif %}
+      <form method="post" action="/p/{{ name }}/install" class="stack">
+        <input name="package" placeholder="{{ t('package_placeholder') }}">
+        <button class="btn ghost">{{ t('install_deps') }}</button>
+      </form>
+
+      <div class="divider"></div>
+
+      {# the env editor lives on its own page: one source of truth for .env,
+         with masking and per-key editing, instead of a raw textarea here #}
+      <div class="panel-head">
+        <h2>{{ t('env_title') }}</h2>
+        <a class="btn ghost small" href="/p/{{ name }}/env">{{ t('open') }} →</a>
+      </div>
+      <p class="muted">{{ t('env_page_hint') }}</p>
+
+      <div class="divider"></div>
+
+      <div class="panel-head">
+        <h2>{{ t('tool_limits') }}</h2>
+        <a class="btn ghost small" href="/p/{{ name }}/limits">{{ t('open') }} →</a>
+      </div>
+      <p class="muted">{{ t('limits_page_hint') }}</p>
+    </section>
+  </div>
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  'use strict';
+
+  // ---- tabs, remembered per browser
+  var tabs = document.querySelectorAll('.tab');
+  var panes = document.querySelectorAll('.tab-pane');
+
+  function show(name){
+    tabs.forEach(function(b){ b.classList.toggle('active', b.dataset.tab === name); });
+    panes.forEach(function(p){ p.classList.toggle('active', p.id === 'pane-' + name); });
+  }
+
+  tabs.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      show(btn.dataset.tab);
+      try{ localStorage.setItem('aropyhost-tab', btn.dataset.tab); }catch(e){}
+    });
+  });
+
+  var saved = null;
+  try{ saved = localStorage.getItem('aropyhost-tab'); }catch(e){}
+  if(saved && document.getElementById('pane-' + saved)) show(saved);
+
+  // ---- live console via Server-Sent Events
+  var logEl = document.getElementById('log');
+  if(!logEl) return;
+  var emptyText = {{ t('no_output')|tojson }};
+  var hasContent = logEl.textContent.trim() !== emptyText.trim();
+
+  // the DOM must not grow forever: a busy bot can print megabytes an hour
+  var MAX_CHARS = 200000;
+  var MAX_LINES = 4000;
+
+  var autoscrollEl = document.getElementById('autoscroll');
+  var autoScroll = true;
+  if(autoscrollEl){
+    try{
+      var savedAuto = localStorage.getItem('aropyhost-autoscroll');
+      if(savedAuto === '0'){ autoScroll = false; autoscrollEl.checked = false; }
+    }catch(e){}
+    autoscrollEl.addEventListener('change', function(){
+      autoScroll = autoscrollEl.checked;
+      try{ localStorage.setItem('aropyhost-autoscroll', autoScroll ? '1' : '0'); }catch(e){}
+      if(autoScroll) logEl.scrollTop = logEl.scrollHeight;
+    });
+  }
+
+  function trimLog(){
+    var t = logEl.textContent;
+    if(t.length > MAX_CHARS){
+      t = t.slice(t.length - MAX_CHARS);
+      // cut at a line boundary so a half line is not left behind
+      var nl = t.indexOf('\n');
+      if(nl > 0) t = t.slice(nl + 1);
+      logEl.textContent = t;
+    }
+    var lines = logEl.textContent.split('\n');
+    if(lines.length > MAX_LINES){
+      logEl.textContent = lines.slice(lines.length - MAX_LINES).join('\n');
+    }
+  }
+
+  function appendLog(text){
+    if(!hasContent){ logEl.textContent = ''; hasContent = true; }
+    var near = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80;
+    logEl.textContent += text;
+    trimLog();
+    if(autoScroll && near) logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setStatus(st){
+    var badge = document.getElementById('status-badge');
+    var text = document.getElementById('status-text');
+    if(badge){
+      badge.className = 'badge big ' + st;
+      if(text) text.textContent = st === 'running' ? {{ t('running')|tojson }} : {{ t('stopped')|tojson }};
+    }
+    var cb = document.getElementById('con-badge');
+    var cs = document.getElementById('con-state');
+    if(cb){
+      cb.className = 'badge ' + st;
+      if(cs) cs.textContent = st === 'running' ? {{ t('running')|tojson }} : {{ t('stopped')|tojson }};
+    }
+    // The LIVE badge is about the stream, but a green pulsing dot next to a
+    // red "Stopped" badge read as if the process were still alive. It only
+    // stays green while something is actually running.
+    var ld = document.getElementById('live-dot');
+    if(ld){
+      var live = st === 'running';
+      ld.className = 'live-dot' + (live ? '' : ' idle');
+      var dot = ld.querySelector('.dot');
+      if(dot) dot.className = 'dot' + (live ? ' ok' : '');
+    }
+  }
+
+  function setInstall(ins){
+    var b = document.getElementById('install-badge');
+    if(b){ b.className = 'badge ' + ins; b.textContent = ins; }
+  }
+
+  // ---- console state: is the program asking something?
+  var state = { generation: '', waiting: false, secret: false, prompt: '' };
+  var lineEl = document.getElementById('con-line');
+  var sendEl = document.getElementById('con-send');
+  var promptEl = document.getElementById('con-prompt');
+  var promptText = document.getElementById('con-prompt-text');
+  var noteEl = document.getElementById('con-note');
+  var formEl = document.getElementById('con-form');
+  var inputsEl = document.getElementById('con-inputs');
+
+  var WAITING_HINT = {{ t('con_waiting_hint')|tojson }};
+  var READY_HINT = {{ t('con_ready_hint')|tojson }};
+  var SECRET_NOTE = {{ t('con_secret_note')|tojson }};
+  var PLAIN_NOTE = {{ t('con_plain_note')|tojson }};
+
+  function applyState(d){
+    if(!d) return;
+    if(d.generation !== undefined) state.generation = d.generation || '';
+    state.waiting = !!d.waiting;
+    state.secret = !!d.secret;
+    state.prompt = d.prompt || '';
+
+    var live = d.status === 'running' && d.stdin_available !== false;
+    var canType = live && state.waiting;
+
+    if(lineEl){
+      lineEl.disabled = !canType;
+      lineEl.type = state.secret ? 'password' : 'text';
+    }
+    if(sendEl) sendEl.disabled = !canType;
+
+    if(promptEl){
+      promptEl.classList.toggle('asking', state.waiting);
+      promptEl.classList.toggle('secret', state.secret);
+    }
+    if(promptText){
+      promptText.textContent = state.waiting
+        ? (state.prompt || WAITING_HINT)
+        : (live ? READY_HINT : WAITING_HINT);
+    }
+    if(noteEl){
+      noteEl.textContent = state.secret ? SECRET_NOTE : PLAIN_NOTE;
+      noteEl.classList.toggle('secret', state.secret);
+    }
+    if(inputsEl && d.inputs_sent !== undefined) inputsEl.textContent = d.inputs_sent;
+
+    var up = document.getElementById('con-uptime');
+    if(up){
+      up.textContent = (d.uptime === null || d.uptime === undefined)
+        ? '—' : fmtDuration(d.uptime);
+    }
+    var pidEl = document.getElementById('con-pid');
+    if(pidEl) pidEl.textContent = d.pid ? d.pid : '—';
+    var exitEl = document.getElementById('con-exit');
+    if(exitEl){
+      // While the process is running there is no exit code yet. Showing the
+      // previous run's code next to a green "Running" badge read as if the
+      // live process had already exited with 0.
+      var running = d.status === 'running';
+      exitEl.textContent = (running || d.last_exit === null || d.last_exit === undefined)
+        ? '—' : d.last_exit;
+    }
+  }
+
+  function fmtDuration(sec){
+    sec = Math.max(0, Math.floor(sec));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    if(h) return h + 'h ' + m + 'm';
+    if(m) return m + 'm ' + s + 's';
+    return s + 's';
+  }
+
+  // poll the state endpoint, but slowly and only while the tab is visible:
+  // the output already arrives over SSE, this is only the "is it asking" bit
+  var stateTimer = null;
+  function pollState(){
+    fetch('/p/{{ name }}/api/console', {credentials: 'same-origin'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){ if(d) applyState(d); })
+      .catch(function(){});
+  }
+  function scheduleState(){
+    if(stateTimer) return;
+    stateTimer = setInterval(function(){
+      if(document.hidden) return;
+      pollState();
+    }, 1200);
+  }
+
+  // ---- send a line
+  var sending = false;
+  if(formEl){
+    formEl.addEventListener('submit', function(ev){
+      ev.preventDefault();
+      if(sending || !lineEl || lineEl.disabled) return;
+      var value = lineEl.value;
+      sending = true;
+      if(sendEl) sendEl.disabled = true;
+
+      var body = new URLSearchParams();
+      body.set('line', value);
+      body.set('generation', state.generation);
+      body.set('csrf_token', {{ csrf_token()|tojson }});
+
+      fetch('/p/{{ name }}/api/input', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: body.toString()
+      }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, d: d}; }); })
+        .then(function(res){
+          sending = false;
+          if(res.ok && res.d.ok){
+            // the value is never echoed into the console: it may be a secret
+            lineEl.value = '';
+            if(inputsEl && res.d.inputs_sent !== undefined)
+              inputsEl.textContent = res.d.inputs_sent;
+            applyState({waiting: false, secret: false, prompt: '',
+                        generation: res.d.generation, status: 'running',
+                        stdin_available: true});
+            lineEl.focus();
+            pollState();
+          }else{
+            var err = (res.d && res.d.error) || 'error';
+            if(window.perchToast) window.perchToast('error', {{ t('con_send_failed')|tojson }}, err);
+            pollState();
+          }
+        })
+        .catch(function(){
+          sending = false;
+          if(window.perchToast) window.perchToast('error', {{ t('con_send_failed')|tojson }}, 'network');
+        });
+    });
+  }
+
+  // Enter sends; Shift+Enter is not needed for a single line, so Enter is enough
+  if(lineEl){
+    lineEl.addEventListener('keydown', function(ev){
+      if(ev.key === 'Enter' && !ev.shiftKey){
+        ev.preventDefault();
+        if(formEl) formEl.dispatchEvent(new Event('submit', {cancelable: true}));
+      }
+    });
+  }
+
+  // ---- copy and clear
+  var copyEl = document.getElementById('btn-copy');
+  if(copyEl){
+    copyEl.addEventListener('click', function(){
+      var text = logEl.textContent;
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(function(){
+          copyEl.textContent = {{ t('con_copied')|tojson }};
+          setTimeout(function(){ copyEl.textContent = {{ t('con_copy')|tojson }}; }, 1400);
+        }).catch(function(){});
+      }
+    });
+  }
+
+  var clearEl = document.getElementById('btn-clear');
+  if(clearEl){
+    clearEl.addEventListener('click', function(){
+      logEl.textContent = '';
+      hasContent = true;
+    });
+  }
+
+  var es = null;
+  var retry = null;
+
+  function connect(){
+    if(es) return;
+    // start the stream where the rendered log stopped, so nothing is shown twice
+    es = new EventSource('/p/{{ name }}/stream?from={{ log_offset|default(0) }}');
+    es.onmessage = function(ev){
+      try{
+        var d = JSON.parse(ev.data);
+        if(d.chunk !== undefined) appendLog(d.chunk);
+        if(d.status){ setStatus(d.status); pollState(); }
+        if(d.install) setInstall(d.install);
+        if(d.notify && window.perchToast){
+          window.perchToast(d.notify.kind, d.notify.message, d.notify.detail);
+        }
+      }catch(e){}
+    };
+    es.onerror = function(){
+      if(es){ es.close(); es = null; }
+      if(!retry) retry = setTimeout(function(){ retry = null; connect(); }, 2500);
+    };
+  }
+
+  connect();
+  pollState();
+  scheduleState();
+  if(logEl.scrollHeight > logEl.clientHeight) logEl.scrollTop = logEl.scrollHeight;
+
+  // stop the stream while the tab is hidden, so a background tab is not a load
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden){
+      if(es){ es.close(); es = null; }
+    }else{
+      connect();
+      pollState();
+    }
+  });
+
+})();
+</script>
+{% endblock %}

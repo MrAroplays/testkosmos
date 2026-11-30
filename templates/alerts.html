@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ t('alerts_title') }}{% endblock %}
+{% block crumb %}{{ t('alerts_title') }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ t('alerts_title') }}</h1>
+  <div class="btn-row">
+    <a class="btn ghost {% if not request.args.get('open') %}active{% endif %}"
+       href="{{ url_for('alerts_page', project=selected or None) }}">{{ t('alerts_title') }}</a>
+    <a class="btn ghost {% if request.args.get('open') %}active{% endif %}"
+       href="{{ url_for('alerts_page', project=selected or None, open=1) }}">{{ t('alerts_only_open') }}</a>
+  </div>
+</div>
+
+{% with msgs = get_flashed_messages() %}
+  {% if msgs %}<div class="flash">{% for m in msgs %}<div>{{ m }}</div>{% endfor %}</div>{% endif %}
+{% endwith %}
+
+<section class="card">
+  <form method="get" action="{{ url_for('alerts_page') }}" class="form-grid">
+    <label>{{ t('projects') }}
+      <select name="project" onchange="this.form.submit()">
+        <option value="">{{ t('all_projects') }}</option>
+        {% for p in projects %}
+        <option value="{{ p.name }}" {% if selected == p.name %}selected{% endif %}>{{ p.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if request.args.get('open') %}<input type="hidden" name="open" value="1">{% endif %}
+  </form>
+
+  <div class="btn-row">
+    <form method="post" action="{{ url_for('resolve_all_alerts') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if selected %}<input type="hidden" name="project" value="{{ selected }}">{% endif %}
+      <button class="btn ghost" type="submit">{{ t('alerts_resolve_all') }}</button>
+    </form>
+  </div>
+</section>
+
+<section class="card">
+  {% if not items %}
+    <p class="muted">{{ t('alerts_none') }}</p>
+  {% else %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>{{ t('time') }}</th>
+        <th>{{ t('projects') }}</th>
+        <th>{{ t('alerts_kind') }}</th>
+        <th>{{ t('alerts_severity') }}</th>
+        <th></th>
+        <th>{{ t('status') }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in items %}
+      <tr class="{{ 'resolved-row' if not a.open }}">
+        <td class="mono nowrap">{{ a.created_at|int|datetime }}</td>
+        <td>{% if a.project %}<a href="{{ url_for('project', name=a.project) }}">{{ a.project }}</a>{% else %}<span class="muted">{{ t('monitor_host') }}</span>{% endif %}</td>
+        <td><span class="chip">{{ t('alert_' ~ a.kind) if a.kind in ['crash','unexpected_stop','restart_limit','memory','disk','cpu','quota'] else a.kind }}</span></td>
+        <td><span class="chip {{ 'bad' if a.severity == 'critical' else ('warn' if a.severity == 'warn' else '') }}">{{ a.severity }}</span></td>
+        <td>{{ a.message }}</td>
+        <td>
+          {% if a.open %}<span class="chip bad">{{ t('alerts_open') }}</span>
+          {% else %}<span class="chip ok">{{ t('alerts_resolved') }}</span>{% endif %}
+        </td>
+        <td>
+          {% if a.open %}
+          <form method="post" action="{{ url_for('resolve_alert', alert_id=a.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn tiny" type="submit">{{ t('alerts_resolve') }}</button>
+          </form>
+          {% else %}
+          <span class="muted small">{{ a.resolved_by }}</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

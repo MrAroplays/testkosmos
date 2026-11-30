@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · GitHub · {{ app_name }}{% endblock %}
+{% block crumb %}<a href="/">{{ t('projects') }}</a> <span>/</span> <a href="/p/{{ name }}">{{ name }}</a> <span>/</span> GitHub{% endblock %}
+{% block content %}
+
+<section class="page-head">
+  <div>
+    <h1>GitHub</h1>
+    <p class="muted">{{ t('git_sub') }}</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/p/{{ name }}">{{ t('back_to_project') }}</a>
+  </div>
+</section>
+
+{% if not enabled %}
+<div class="alert">{{ t('git_disabled') }}</div>
+{% else %}
+
+<div class="two-col">
+  <section class="panel">
+    <div class="panel-head"><h2>{{ t('git_status') }}</h2></div>
+    {% if repo.repo %}
+    <dl class="kv">
+      <dt>{{ t('git_branch') }}</dt><dd><code>{{ repo.branch or '—' }}</code></dd>
+      <dt>{{ t('git_remote') }}</dt><dd><code class="wrap">{{ repo.remote or '—' }}</code></dd>
+      <dt>{{ t('git_working_tree') }}</dt>
+      <dd>{% if repo.dirty %}<span class="badge warn">{{ t('git_dirty') }}</span>{% else %}<span class="badge ok">{{ t('git_clean') }}</span>{% endif %}</dd>
+      <dt>{{ t('git_last_commit') }}</dt>
+      <dd>{% if repo.commit %}<code>{{ repo.commit }}</code> · {{ repo.subject }}<br><span class="muted">{{ repo.author }} · {{ repo.when }}</span>{% else %}—{% endif %}</dd>
+    </dl>
+    <div class="divider"></div>
+    <form id="pull-form" class="stack">
+      <label>{{ t('git_token_optional') }}</label>
+      <input type="password" name="token" placeholder="{{ t('git_token_placeholder') }}" autocomplete="off">
+      <button class="btn primary" type="submit">{{ t('git_pull') }}</button>
+    </form>
+    <p class="muted small">{{ t('git_token_note') }}</p>
+    {% else %}
+    <p class="muted">{{ t('git_not_repo') }}</p>
+    <form id="init-form" class="stack">
+      <button class="btn ghost" type="submit">{{ t('git_init') }}</button>
+    </form>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>{{ t('git_clone') }}</h2></div>
+    <p class="muted">{{ t('git_clone_hint') }}</p>
+    <form id="clone-form" class="stack">
+      <label>{{ t('git_url') }}</label>
+      <input name="url" placeholder="https://github.com/user/repo.git" required autocomplete="off">
+      <label>{{ t('git_token_optional') }}</label>
+      <input type="password" name="token" placeholder="{{ t('git_token_placeholder') }}" autocomplete="off">
+      <label>{{ t('git_depth') }}</label>
+      <input name="depth" placeholder="1" inputmode="numeric" autocomplete="off">
+      <button class="btn primary" type="submit">{{ t('git_clone') }}</button>
+    </form>
+    <p class="muted small">{{ t('git_clone_note') }}</p>
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>{{ t('git_history') }}</h2></div>
+  {% if history %}
+  <table class="table">
+    <thead><tr><th>{{ t('time') }}</th><th>{{ t('status') }}</th><th>{{ t('message') }}</th></tr></thead>
+    <tbody>
+    {% for e in history|sort(attribute='ts', reverse=true) %}
+      <tr>
+        <td class="nowrap">{{ e.time }}</td>
+        <td><span class="badge {{ 'ok' if e.status == 'ok' else 'err' }}">{{ e.status }}</span></td>
+        <td>{{ e.message }}{% if e.detail %}<div class="muted small pre-wrap">{{ e.detail[:300] }}</div>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">{{ t('no_history') }}</p>
+  {% endif %}
+</section>
+
+<div id="git-out" class="panel mono-out" hidden></div>
+
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if enabled %}
+<script>
+(function(){
+  const out = document.getElementById('git-out');
+  function show(text, ok){
+    out.hidden = false;
+    out.className = 'panel mono-out ' + (ok ? 'ok-out' : 'err-out');
+    out.textContent = text;
+  }
+  async function post(url, form, okMsg){
+    const data = new FormData(form);
+    const res = await apiFetch(url, {method: 'POST', body: data});
+    const json = await res.json();
+    if(json.error){ show(json.error, false); return; }
+    show(okMsg + '\n\n' + (json.output || ''), true);
+    setTimeout(() => location.reload(), 1200);
+  }
+  const cloneForm = document.getElementById('clone-form');
+  if(cloneForm) cloneForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    show('{{ t('git_working') }}', true);
+    await post('/p/{{ name }}/api/git/clone', cloneForm, '{{ t('git_cloned') }}');
+  });
+  const pullForm = document.getElementById('pull-form');
+  if(pullForm) pullForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    show('{{ t('git_working') }}', true);
+    await post('/p/{{ name }}/api/git/pull', pullForm, '{{ t('git_pulled') }}');
+  });
+  const initForm = document.getElementById('init-form');
+  if(initForm) initForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    await post('/p/{{ name }}/api/git/init', initForm, 'git init');
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}{{ t('monitor_title') }}{% endblock %}
+{% block crumb %}{{ t('monitor_title') }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ t('monitor_title') }}</h1>
+  <span class="muted small" id="live-note">● {{ t('monitor_live') }}</span>
+</div>
+
+{# ------------------------------------------------------------------ host #}
+<section class="card">
+  <h2>{{ t('monitor_host') }}</h2>
+  <div class="stat-grid">
+    <div class="stat">
+      <span class="stat-label">{{ t('monitor_cpu') }}</span>
+      <span class="stat-value" id="host-cpu">{{ t('monitor_unknown') }}</span>
+      <div class="bar"><i id="host-cpu-bar" style="width:0%"></i></div>
+      <span class="muted small num" id="host-cores"></span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">{{ t('monitor_memory') }}</span>
+      <span class="stat-value" id="host-mem">{{ t('monitor_unknown') }}</span>
+      <div class="bar"><i id="host-mem-bar" style="width:0%"></i></div>
+      <span class="muted small num" id="host-mem-detail"></span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">{{ t('monitor_disk') }}</span>
+      <span class="stat-value" id="host-disk">{{ t('monitor_unknown') }}</span>
+      <div class="bar"><i id="host-disk-bar" style="width:0%"></i></div>
+      <span class="muted small num" id="host-disk-detail"></span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">{{ t('tool_alerts') }}</span>
+      <span class="stat-value" id="alert-count">0</span>
+      <a class="muted small" href="/alerts">{{ t('alerts_title') }} →</a>
+    </div>
+  </div>
+</section>
+
+{# ------------------------------------------------------------------ projects #}
+<section class="card">
+  <h2>{{ t('projects') }}</h2>
+  <div class="table-wrap">
+  <table class="table" id="proj-table">
+    <thead>
+      <tr>
+        <th>{{ t('projects') }}</th>
+        <th>{{ t('monitor_state') }}</th>
+        <th>{{ t('monitor_cpu') }}</th>
+        <th>{{ t('monitor_memory') }}</th>
+        <th>{{ t('monitor_disk') }}</th>
+        <th>{{ t('monitor_uptime') }}</th>
+        <th>{{ t('monitor_processes') }}</th>
+      </tr>
+    </thead>
+    <tbody id="proj-body">
+      {% for p in projects %}
+      <tr data-project="{{ p.name }}">
+        <td><a href="{{ url_for('project', name=p.name) }}">{{ p.name }}</a></td>
+        <td><span class="chip">{{ p.status }}</span></td>
+        <td class="mono num">—</td>
+        <td class="mono num">—</td>
+        <td class="mono num">—</td>
+        <td class="mono num">—</td>
+        <td class="mono num">—</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">{{ t('monitor_no_projects') }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<script>
+(function(){
+  var UNKNOWN = {{ t('monitor_unknown')|tojson }};
+  var body = document.getElementById('proj-body');
+  var note = document.getElementById('live-note');
+  var timer = null;
+  var failures = 0;
+
+  function setText(id, text){ var el = document.getElementById(id); if (el) el.textContent = text; }
+  function setBar(id, pct){
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.style.width = (pct === null || pct === undefined) ? '0%' : Math.min(100, pct) + '%';
+    el.className = (pct >= 90) ? 'hot' : (pct >= 70 ? 'warm' : '');
+  }
+  function num(v, suffix){
+    // null means "not available" and must never render as 0
+    if (v === null || v === undefined) return UNKNOWN;
+    return v + (suffix || '');
+  }
+  function uptime(sec){
+    if (sec === null || sec === undefined) return UNKNOWN;
+    var d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600),
+        m = Math.floor((sec % 3600) / 60);
+    if (d) return d + 'd ' + h + 'h';
+    if (h) return h + 'h ' + m + 'm';
+    return m + 'm ' + (sec % 60) + 's';
+  }
+
+  function render(data){
+    var h = data.host || {};
+    setText('host-cpu', num(h.cpu_percent, '%'));
+    setBar('host-cpu-bar', h.cpu_percent);
+    setText('host-cores', h.cores ? (h.cores + ' cores') : '');
+    setText('host-mem', num(h.memory_percent, '%'));
+    setBar('host-mem-bar', h.memory_percent);
+    setText('host-mem-detail', (h.memory_used_mb !== null && h.memory_total_mb !== null)
+      ? (h.memory_used_mb + ' / ' + h.memory_total_mb + ' MB') : '');
+    setText('host-disk', num(h.disk_percent, '%'));
+    setBar('host-disk-bar', h.disk_percent);
+    setText('host-disk-detail', (h.disk_used_gb !== null && h.disk_total_gb !== null)
+      ? (h.disk_used_gb + ' / ' + h.disk_total_gb + ' GB') : '');
+    setText('alert-count', data.alerts_open || 0);
+
+    var badge = document.getElementById('nav-alert-count');
+    if (badge) {
+      if (data.alerts_open > 0) { badge.textContent = data.alerts_open; badge.hidden = false; }
+      else { badge.hidden = true; }
+    }
+
+    var rows = {};
+    (data.projects || []).forEach(function(p){ rows[p.project] = p; });
+
+    // rebuild only when the project set changed, so a row is never lost
+    var existing = {};
+    Array.prototype.forEach.call(body.querySelectorAll('tr[data-project]'), function(tr){
+      existing[tr.dataset.project] = tr;
+    });
+    Object.keys(rows).forEach(function(name){
+      var p = rows[name];
+      var tr = existing[name];
+      if (!tr) {
+        tr = document.createElement('tr');
+        tr.dataset.project = name;
+        tr.innerHTML = '<td><a href="/p/' + encodeURIComponent(name) + '">' + name +
+          '</a></td><td><span class="chip"></span></td>' +
+          '<td class="mono num"></td><td class="mono num"></td><td class="mono num"></td>' +
+          '<td class="mono num"></td><td class="mono num"></td>';
+        body.appendChild(tr);
+      }
+      var cells = tr.querySelectorAll('td');
+      var chip = cells[1].querySelector('.chip');
+      chip.textContent = p.state;
+      chip.className = 'chip ' + (p.state === 'running' ? 'ok' : (p.state === 'crashed' ? 'bad' : ''));
+      cells[2].textContent = num(p.cpu_percent, '%');
+      var memLimit = p.limits && p.limits.memory_mb;
+      cells[3].textContent = (p.memory_mb === null || p.memory_mb === undefined)
+        ? UNKNOWN
+        : (p.memory_mb + ' MB' + (memLimit ? ' / ' + memLimit : ''));
+      var disk = p.disk || {};
+      cells[4].textContent = disk.enforced
+        ? (disk.used_mb + ' / ' + disk.limit_mb + ' MB (' + disk.percent + '%)')
+        : (disk.used_mb !== undefined && disk.used_mb !== null ? disk.used_mb + ' MB' : UNKNOWN);
+      cells[5].textContent = uptime(p.uptime_seconds);
+      cells[6].textContent = num(p.processes);
+    });
+  }
+
+  function poll(){
+    fetch('/api/monitor', {headers: {'X-Requested-With': 'fetch'}})
+      .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(data){
+        failures = 0;
+        note.textContent = '● {{ t('monitor_live') }}';
+        note.className = 'muted small';
+        render(data);
+      })
+      .catch(function(err){
+        failures++;
+        note.textContent = '⚠ ' + err.message;
+        note.className = 'warn-line small';
+        // back off so a dead panel is not hammered
+        if (failures > 3 && timer) { clearInterval(timer); timer = null; }
+      });
+  }
+
+  poll();
+  timer = setInterval(poll, 3000);
+  // stop polling when the tab is hidden: no point burning CPU on a page
+  // nobody is looking at
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden) { if (timer) { clearInterval(timer); timer = null; } }
+    else if (!timer) { poll(); timer = setInterval(poll, 3000); }
+  });
+})();
+</script>
+{% endblock %}

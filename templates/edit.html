@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ t('edit_file') }} · {{ app_name }}{% endblock %}
+{% block crumb %}<a href="/">{{ t('projects') }}</a> <span>/</span> <a href="/p/{{ name }}">{{ name }}</a> <span>/</span> {{ path }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ t('edit_file') }}</h1>
+    <p class="muted"><code>{{ path }}</code></p>
+  </div>
+</section>
+<section class="panel">
+  <form method="post" action="/p/{{ name }}/file" class="stack">
+    <input name="path" value="{{ path }}" readonly>
+    <textarea name="content" rows="26" spellcheck="false" class="code-editor">{{ content }}</textarea>
+    <div class="form-actions">
+      <button class="btn primary">{{ t('save_file') }}</button>
+      <a class="btn ghost" href="/p/{{ name }}">{{ t('cancel') }}</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

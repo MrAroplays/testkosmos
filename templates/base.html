@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="{{ g.lang }}" dir="{{ g.dir }}" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+      <meta name="theme-color" content="#0a0a0b">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <script>
+    // apply the saved theme and sidebar state before first paint, no flash
+    try{
+      var t = localStorage.getItem('aropyhost-theme');
+      if(!t) t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+      if(localStorage.getItem('aropyhost-rail') === '1'){
+        document.documentElement.setAttribute('data-rail', '1');
+      }
+      // the browser's own chrome follows the theme too, after it is known
+      var m = document.querySelector('meta[name="theme-color"]');
+      if(m) m.setAttribute('content', t === 'light' ? '#cdd2d7' : '#0a0a0b');
+    }catch(e){}
+  </script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="/" title="{{ app_name }}">
+      <span class="brand-mark" aria-hidden="true">{{ app_name[:1]|upper }}</span>
+      <span class="brand-text">{{ app_name }}<small>{{ t('brand_tagline') }}</small></span>
+    </a>
+
+    <nav class="nav">
+      <div class="nav-group">{{ t('nav_group_overview') }}</div>
+      <a href="/" class="nav-item {% if request.path == '/' %}active{% endif %}" title="{{ t('dashboard') }}">
+        <svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span class="nav-label">{{ t('dashboard') }}</span>
+      </a>
+      <a href="/monitor" class="nav-item {% if request.path == '/monitor' %}active{% endif %}" title="{{ t('tool_monitor') }}">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M3 17l4-6 3 4 4-8 3 5 4-3"/></svg>
+        <span class="nav-label">{{ t('tool_monitor') }}</span>
+      </a>
+      <a href="/alerts" class="nav-item {% if request.path == '/alerts' %}active{% endif %}" title="{{ t('tool_alerts') }}">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M12 3a6 6 0 0 0-6 6v4l-2 4h16l-2-4V9a6 6 0 0 0-6-6z"/><path d="M10 21h4"/></svg>
+        <span class="nav-label">{{ t('tool_alerts') }}</span>
+        <span class="nav-badge" id="nav-alert-count" hidden></span>
+      </a>
+
+      <div class="nav-group">{{ t('nav_group_projects') }}</div>
+      <a href="/#projects" class="nav-item" title="{{ t('projects') }}">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span class="nav-label">{{ t('projects') }}</span>
+      </a>
+      {% if nav_projects %}
+        {% for np in nav_projects %}
+        <a href="/p/{{ np.name }}" class="nav-item nav-project {% if request.path == '/p/' ~ np.name %}active{% endif %}" title="{{ np.name }}">
+          <svg viewBox="0 0 24 24" class="ico"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6M9 13h6M9 17h3"/></svg>
+          <span class="nav-label">{{ np.name }}</span>
+          <span class="nav-state {{ np.status }}" title="{{ t(np.status) if np.status == 'running' else t('stopped') }}"></span>
+        </a>
+        {% endfor %}
+      {% endif %}
+
+      <div class="nav-group">{{ t('nav_group_system') }}</div>
+      <a href="/health" target="_blank" class="nav-item" title="{{ t('health') }}">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
+        <span class="nav-label">{{ t('health') }}</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="sysline"><span class="dot ok"></span> <span>{{ t('system_online') }}</span></div>
+      <div class="version">{{ app_name }} v{{ app_version }}</div>
+      <a class="logout" href="/change-password" title="{{ t('change_password') }}">
+        <svg viewBox="0 0 24 24" class="ico"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        <span>{{ t('change_password') }}</span>
+      </a>
+      <form method="post" action="/logout" class="logout-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="logout" title="{{ t('logout') }}">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M15 17l5-5-5-5M20 12H9M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/></svg>
+          <span>{{ t('logout') }}</span>
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="rail-toggle" id="rail-toggle" type="button"
+                title="{{ t('toggle_sidebar') }}" aria-label="{{ t('toggle_sidebar') }}"
+                aria-expanded="true" aria-controls="sidebar">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div class="crumb">{% block crumb %}{{ t('dashboard') }}{% endblock %}</div>
+      </div>
+      <div class="topbar-right">
+        <button class="theme-toggle" id="theme-toggle" type="button" title="{{ t('toggle_theme') }}" aria-label="{{ t('toggle_theme') }}">
+          <svg viewBox="0 0 24 24" class="ico moon"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg viewBox="0 0 24 24" class="ico sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+        <a class="lang-switch" href="/lang/{{ 'en' if g.lang == 'fa' else 'fa' }}" title="{{ t('language') }}">{{ t('language') }}</a>
+        <span class="pill"><span class="dot ok"></span> {{ t('online') }}</span>
+      </div>
+    </header>
+    <div class="content">
+      <div id="toast-host" aria-live="polite" aria-atomic="false"></div>
+      {% with messages = get_flashed_messages() %}
+        {% if messages %}
+          <div class="toast-stack">
+          {% for m in messages %}<div class="alert">{{ m }}</div>{% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script>
+(function(){
+  var btn = document.getElementById('theme-toggle');
+  if(!btn) return;
+  btn.addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    var next = cur === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    var m = document.querySelector('meta[name="theme-color"]');
+    if(m) m.setAttribute('content', next === 'light' ? '#cdd2d7' : '#0a0a0b');
+    try{ localStorage.setItem('aropyhost-theme', next); }catch(e){}
+  });
+})();
+</script>
+<script>
+// ---- collapsible sidebar (a rail on desktop, ignored on phones)
+(function(){
+  var btn = document.getElementById('rail-toggle');
+  if(!btn) return;
+  function apply(on){
+    if(on){ document.documentElement.setAttribute('data-rail','1'); }
+    else{ document.documentElement.removeAttribute('data-rail'); }
+    btn.setAttribute('aria-expanded', on ? 'false' : 'true');
+  }
+  apply(document.documentElement.getAttribute('data-rail') === '1');
+  btn.addEventListener('click', function(){
+    var on = document.documentElement.getAttribute('data-rail') !== '1';
+    apply(on);
+    try{ localStorage.setItem('aropyhost-rail', on ? '1' : '0'); }catch(e){}
+  });
+})();
+</script>
+<script>
+// ---- CSRF: one helper shared by every page and every fetch
+(function(){
+  var meta = document.querySelector('meta[name="csrf-token"]');
+  var TOKEN = meta ? meta.getAttribute('content') : '';
+
+  // fetch() that always carries the token, for the file-manager JSON calls
+  window.apiFetch = function(url, opts){
+    opts = opts || {};
+    var headers = new Headers(opts.headers || {});
+    if(TOKEN) headers.set('X-CSRF-Token', TOKEN);
+    opts.headers = headers;
+    return fetch(url, opts);
+  };
+
+  // classic <form method="post"> submissions need the token as a hidden field
+  document.addEventListener('DOMContentLoaded', function(){
+    document.querySelectorAll('form').forEach(function(f){
+      var method = (f.getAttribute('method') || 'get').toLowerCase();
+      if(method !== 'post') return;
+      if(f.querySelector('input[name="csrf_token"]')) return;
+      if(!TOKEN) return;
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'csrf_token';
+      input.value = TOKEN;
+      f.appendChild(input);
+    });
+  });
+})();
+</script>
+<script>
+// ---- live notification toasts, shared by every page
+(function(){
+  var host = document.getElementById('toast-host');
+  if(!host) return;
+  var ICONS = {ok:'✓', info:'i', warn:'!', error:'×'};
+  var MAX = 4;
+
+  function dismiss(el){
+    if(!el || el.classList.contains('out')) return;
+    el.classList.add('out');
+    setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); }, 240);
+  }
+
+  window.perchToast = function(kind, title, detail, ms){
+    kind = ICONS[kind] ? kind : 'info';
+    var el = document.createElement('div');
+    el.className = 'toast ' + kind;
+
+    var ico = document.createElement('span');
+    ico.className = 'toast-ico';
+    ico.textContent = ICONS[kind];
+
+    var body = document.createElement('div');
+    body.className = 'toast-body';
+    var t = document.createElement('div');
+    t.className = 'toast-title';
+    t.textContent = title || '';
+    body.appendChild(t);
+    if(detail){
+      var d = document.createElement('div');
+      d.className = 'toast-detail';
+      d.textContent = detail;
+      body.appendChild(d);
+    }
+
+    var x = document.createElement('button');
+    x.className = 'toast-x';
+    x.type = 'button';
+    x.setAttribute('aria-label', 'close');
+    x.textContent = '×';
+    x.addEventListener('click', function(){ dismiss(el); });
+
+    el.appendChild(ico);
+    el.appendChild(body);
+    el.appendChild(x);
+    host.appendChild(el);
+
+    // drop the oldest ones first, by collecting them before removing anything
+    var overflow = host.children.length - MAX;
+    for(var i = 0; i < overflow; i++){ dismiss(host.children[i]); }
+
+    var life = ms || (kind === 'error' ? 9000 : kind === 'warn' ? 7000 : 4500);
+    var timer = setTimeout(function(){ dismiss(el); }, life);
+    el.addEventListener('mouseenter', function(){ clearTimeout(timer); });
+    el.addEventListener('mouseleave', function(){ timer = setTimeout(function(){ dismiss(el); }, 1800); });
+    return el;
+  };
+})();
+</script>
+<script>
+// ---- the alert badge in the sidebar, on every page, one shared poll
+(function(){
+  var badge = document.getElementById('nav-alert-count');
+  if(!badge) return;
+  var busy = false;
+
+  function paint(n){
+    if(!n || n <= 0){ badge.hidden = true; badge.textContent = ''; return; }
+    badge.hidden = false;
+    badge.textContent = n > 99 ? '99+' : String(n);
+  }
+
+  function poll(){
+    // never stack requests: a slow panel must not queue them up
+    if(busy || document.hidden) return;
+    busy = true;
+    fetch('/api/alerts?open=1&limit=1', {credentials:'same-origin'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){ if(d) paint(d.open_count); })
+      .catch(function(){})
+      .then(function(){ busy = false; });
+  }
+
+  poll();
+  // 30s is enough for a badge; the monitor page has its own faster loop
+  setInterval(poll, 30000);
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) poll(); });
+})();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

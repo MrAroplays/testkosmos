@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · {{ t('backups_title') }} · {{ app_name }}{% endblock %}
+{% block crumb %}<a href="/">{{ t('projects') }}</a> <span>/</span> <a href="/p/{{ name }}">{{ name }}</a> <span>/</span> {{ t('backups_title') }}{% endblock %}
+{% block content %}
+
+<section class="page-head">
+  <div>
+    <h1>{{ t('backups_title') }}</h1>
+    <p class="muted">{{ t('backups_sub') }}</p>
+  </div>
+  <div class="head-actions">
+    <span class="badge big {{ status }}"><span class="dot"></span>{{ t('running') if status == 'running' else t('stopped') }}</span>
+    <a class="btn ghost" href="/p/{{ name }}">{{ t('back_to_project') }}</a>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>{{ t('backups_title') }}</h2>
+    <span class="badge" id="backup-count">{{ backups|length }}</span>
+  </div>
+
+  <form id="backup-form" class="stack-inline" autocomplete="off">
+    <input name="label" placeholder="{{ t('backup_label') }}" autocomplete="off">
+    <button class="btn primary" type="submit">{{ t('backup_create') }}</button>
+  </form>
+
+  <div class="divider"></div>
+
+  <div id="backup-list">
+    {% if backups %}
+    <table class="table">
+      <thead><tr><th>{{ t('time') }}</th><th>{{ t('size') }}</th><th></th></tr></thead>
+      <tbody>
+      {% for b in backups %}
+        <tr>
+          <td class="nowrap">{{ b.time }}<div class="muted small">{{ b.file }}</div></td>
+          <td class="nowrap">{{ (b.size / 1024)|round(1) }} KB</td>
+          <td class="row-actions">
+            <a class="btn ghost small" href="/p/{{ name }}/api/backups/download?file={{ b.file|urlencode }}">{{ t('download') }}</a>
+            <button class="btn ghost small" type="button" data-restore="{{ b.file }}">{{ t('backup_restore') }}</button>
+            <button class="btn danger small" type="button" data-delete="{{ b.file }}">{{ t('delete') }}</button>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted" id="backup-empty">{{ t('backups_empty') }}</p>
+    {% endif %}
+  </div>
+  <p class="muted small">{{ t('backups_note') }}</p>
+</section>
+
+<div id="backup-out" class="panel mono-out" hidden></div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  const out = document.getElementById('backup-out');
+  function show(text, ok){
+    out.hidden = false;
+    out.className = 'panel mono-out ' + (ok ? 'ok-out' : 'err-out');
+    out.textContent = text;
+  }
+
+  document.getElementById('backup-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    show('{{ t('backup_working') }}', true);
+    const res = await apiFetch('/p/{{ name }}/api/backups/create',
+                               {method: 'POST', body: new FormData(ev.target)});
+    const json = await res.json();
+    if(json.error){ show(json.error, false); return; }
+    show('{{ t('backup_created') }} ' + json.file + ' (' + json.files + ' {{ t('files') }})', true);
+    setTimeout(() => location.reload(), 900);
+  });
+
+  document.querySelectorAll('[data-delete]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if(!confirm('{{ t('confirm_delete_backup') }}')) return;
+      const body = new URLSearchParams();
+      body.set('file', btn.dataset.delete);
+      const res = await apiFetch('/p/{{ name }}/api/backups/delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: body.toString()
+      });
+      const json = await res.json();
+      if(json.error){ show(json.error, false); return; }
+      location.reload();
+    });
+  });
+
+  document.querySelectorAll('[data-restore]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if(!confirm('{{ t('confirm_restore') }}')) return;
+      show('{{ t('backup_restoring') }}', true);
+      const body = new URLSearchParams();
+      body.set('file', btn.dataset.restore);
+      const res = await apiFetch('/p/{{ name }}/api/backups/restore', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: body.toString()
+      });
+      const json = await res.json();
+      if(json.error){ show(json.error, false); return; }
+      show('{{ t('backup_restored') }} ' + json.files + ' {{ t('files') }}', true);
+      setTimeout(() => location.href = '/p/{{ name }}', 1200);
+    });
+  });
+})();
+</script>
+{% endblock %}

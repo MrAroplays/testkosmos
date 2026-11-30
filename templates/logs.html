@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · {{ t('logs_title') }} · {{ app_name }}{% endblock %}
+{% block crumb %}<a href="/">{{ t('projects') }}</a> <span>/</span> <a href="/p/{{ name }}">{{ name }}</a> <span>/</span> {{ t('logs_title') }}{% endblock %}
+{% block content %}
+
+<section class="page-head">
+  <div>
+    <h1>{{ t('logs_title') }}</h1>
+    <p class="muted">{{ t('logs_sub') }}</p>
+  </div>
+  <div class="head-actions">
+    <span class="badge big {{ status }}"><span class="dot"></span>{{ t('running') if status == 'running' else t('stopped') }}</span>
+    <a class="btn ghost" href="/p/{{ name }}">{{ t('back_to_project') }}</a>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>{{ t('logs_title') }}</h2>
+    <div class="console-actions">
+      <span class="badge" id="stat-lines">{{ stats.lines }} {{ t('lines') }}</span>
+      <span class="badge err" id="stat-errors">{{ stats.error }} {{ t('errors') }}</span>
+      <span class="badge warn" id="stat-warns">{{ stats.warn }} {{ t('warnings') }}</span>
+    </div>
+  </div>
+
+  <div class="filter-bar">
+    <input id="f-q" placeholder="{{ t('search') }}" autocomplete="off">
+    <select id="f-level">
+      <option value="">{{ t('all_levels') }}</option>
+      <option value="error">{{ t('errors') }}</option>
+      <option value="warn">{{ t('warnings') }}</option>
+      <option value="info">info</option>
+      <option value="debug">debug</option>
+    </select>
+    <button class="btn ghost small" type="button" id="btn-refresh">{{ t('refresh') }}</button>
+    <a class="btn ghost small" id="btn-download" href="/p/{{ name }}/api/logs/download">{{ t('download') }}</a>
+    <form method="post" action="/p/{{ name }}/clearlogs" class="inline-form" id="clear-form">
+      <button class="btn danger small" type="submit">{{ t('clear_logs') }}</button>
+    </form>
+  </div>
+
+  <div class="two-col logs-cols">
+    <div>
+      <pre id="log" class="console log-view"></pre>
+      <div class="muted small" id="log-meta"></div>
+    </div>
+    <div>
+      <div class="panel-head"><h2>{{ t('error_blocks') }}</h2></div>
+      <div id="error-list" class="error-list">
+        {% if errors %}
+          {% for e in errors %}
+          <details class="error-block" {% if loop.first %}open{% endif %}>
+            <summary>{{ t('line') }} {{ e.line }}</summary>
+            <pre class="mini-pre">{{ e.text }}</pre>
+          </details>
+          {% endfor %}
+        {% else %}
+          <p class="muted">{{ t('no_errors') }}</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  const logEl = document.getElementById('log');
+  const q = document.getElementById('f-q');
+  const level = document.getElementById('f-level');
+  const meta = document.getElementById('log-meta');
+  const dl = document.getElementById('btn-download');
+  let timer = null;
+
+  function render(lines){
+    logEl.textContent = '';
+    const frag = document.createDocumentFragment();
+    lines.forEach(item => {
+      const span = document.createElement('span');
+      span.className = 'log-line log-' + item.level;
+      span.textContent = item.text + '\n';
+      frag.appendChild(span);
+    });
+    logEl.appendChild(frag);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  async function load(){
+    const params = new URLSearchParams();
+    if(q.value) params.set('q', q.value);
+    if(level.value) params.set('level', level.value);
+    const res = await apiFetch('/p/{{ name }}/api/logs?' + params.toString());
+    const data = await res.json();
+    render(data.lines || []);
+    document.getElementById('stat-lines').textContent = data.stats.lines + ' {{ t('lines') }}';
+    document.getElementById('stat-errors').textContent = data.stats.error + ' {{ t('errors') }}';
+    document.getElementById('stat-warns').textContent = data.stats.warn + ' {{ t('warnings') }}';
+    meta.textContent = (data.total || 0) + ' {{ t('matching_lines') }}';
+    const dlParams = new URLSearchParams();
+    if(q.value) dlParams.set('q', q.value);
+    if(level.value) dlParams.set('level', level.value);
+    dl.href = '/p/{{ name }}/api/logs/download?' + dlParams.toString();
+  }
+
+  function debounced(){ clearTimeout(timer); timer = setTimeout(load, 250); }
+  q.addEventListener('input', debounced);
+  level.addEventListener('change', load);
+  document.getElementById('btn-refresh').addEventListener('click', load);
+
+  document.getElementById('clear-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if(!confirm('{{ t('confirm_clear_logs') }}')) return;
+    await apiFetch('/p/{{ name }}/clearlogs', {method: 'POST'});
+    load();
+  });
+
+  load();
+  setInterval(load, 5000);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,564 @@
+﻿<div class="fm" data-project="{{ name }}">
+  <div class="fm-toolbar">
+    <div class="fm-search">
+      <svg viewBox="0 0 24 24" class="ico"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input class="fm-search-input" placeholder="{{ t('search_files') }}" autocomplete="off">
+    </div>
+    <div class="fm-actions">
+      <button class="btn ghost fm-btn-folder">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        {{ t('new_folder') }}
+      </button>
+      <button class="btn ghost fm-btn-file">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
+        {{ t('new_file') }}
+      </button>
+      <button class="btn primary fm-btn-upload" title="{{ t('upload') }} / {{ t('upload_folder') }}">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M12 21V9M7 13l5-5 5 5M4 3h16"/></svg>
+        {{ t('upload') }}
+      </button>
+      <input type="file" class="fm-file-input" multiple hidden>
+      <input type="file" class="fm-folder-input" webkitdirectory directory multiple hidden>
+    </div>
+  </div>
+
+  <nav class="breadcrumb fm-crumb"></nav>
+
+  <div class="fm-selection" hidden>
+    <label class="fm-check-all-wrap">
+      <input type="checkbox" class="fm-check-all">
+      <span class="fm-sel-count">0 {{ t('selected_n') }}</span>
+    </label>
+    <div class="fm-sel-actions">
+      <button class="btn ghost small fm-btn-clear-sel">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        {{ t('cancel_selection') }}
+      </button>
+      <button class="btn primary small fm-btn-compress">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M12 3v6M9 6l3 3 3-3M4 13h16v7H4z"/><path d="M12 13v7"/></svg>
+        {{ t('compress') }}
+      </button>
+      <button class="btn danger small fm-btn-delete-sel">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
+        {{ t('delete') }}
+      </button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="table fm-table">
+      <thead>
+        <tr>
+          <th class="col-check"><input type="checkbox" class="fm-check-all-head" title="{{ t('select_all') }}"></th>
+          <th class="col-name">{{ t('name') }}</th>
+          <th class="col-size">{{ t('size') }}</th>
+          <th class="col-date">{{ t('modified') }}</th>
+          <th class="col-act"></th>
+        </tr>
+      </thead>
+      <tbody class="fm-body">
+        <tr><td colspan="5" class="empty">{{ t('loading') }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="fm-foot"><span class="fm-count muted"></span></div>
+
+  <div class="modal-backdrop fm-modal" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h3 class="fm-modal-title">—</h3>
+        <button class="icon-btn fm-modal-close">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="section-label fm-modal-label"></label>
+        <input class="fm-modal-input" autocomplete="off">
+        <textarea class="fm-modal-text" rows="10" hidden spellcheck="false"></textarea>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost fm-modal-cancel">{{ t('close') }}</button>
+        <button class="btn primary fm-modal-ok">{{ t('create_btn') }}</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="upload-bar fm-upload-bar" hidden>
+    <span class="fm-upload-text">{{ t('uploading') }}</span>
+    <div class="meter"><span class="fm-upload-fill" style="width:0%"></span></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const script = document.currentScript;
+  const root = script ? script.closest('.fm-panel').querySelector('.fm') : document.querySelector('.fm');
+  if(!root || root.dataset.fmReady) return;
+  root.dataset.fmReady = '1';
+
+  const PROJECT = root.dataset.project;
+  // token for the raw XHR uploads; apiFetch adds the same header for fetch()
+  const CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+  const I18N = {
+    empty: {{ t('empty_folder')|tojson }},
+    items: {{ t('items')|tojson }},
+    rename: {{ t('rename')|tojson }},
+    del: {{ t('delete')|tojson }},
+    download: {{ t('download')|tojson }},
+    edit: {{ t('edit')|tojson }},
+    root: {{ t('root')|tojson }},
+    newFolder: {{ t('new_folder')|tojson }},
+    newFile: {{ t('new_file')|tojson }},
+    folderName: {{ t('folder_name')|tojson }},
+    fileName: {{ t('file_name')|tojson }},
+    confirmDelete: {{ t('confirm_delete')|tojson }},
+    uploading: {{ t('uploading')|tojson }},
+    create: {{ t('create_btn')|tojson }},
+    save: {{ t('save_file')|tojson }},
+    extract: {{ t('extract')|tojson }},
+    extractTitle: {{ t('extract_title')|tojson }},
+    extractLabel: {{ t('extract_label')|tojson }},
+    compressTitle: {{ t('compress_title')|tojson }},
+    compressLabel: {{ t('compress_label')|tojson }},
+    selectedN: {{ t('selected_n')|tojson }},
+    nothingSelected: {{ t('nothing_selected')|tojson }},
+    confirmDeleteMany: {{ t('confirm_delete_many')|tojson }},
+    deleteFailed: {{ t('delete_failed')|tojson }},
+    uploadFolderHint: {{ t('upload_folder_hint')|tojson }},
+    loadFailed: {{ t('fm_load_failed')|tojson }},
+  };
+
+  const $ = (sel) => root.querySelector(sel);
+  const body = $('.fm-body');
+  const crumb = $('.fm-crumb');
+  const countEl = $('.fm-count');
+  const searchEl = $('.fm-search-input');
+  const modal = $('.fm-modal');
+  const modalTitle = $('.fm-modal-title');
+  const modalLabel = $('.fm-modal-label');
+  const modalInput = $('.fm-modal-input');
+  const modalText = $('.fm-modal-text');
+  const modalOk = $('.fm-modal-ok');
+
+  let cwd = '';
+  let entries = [];
+  let modalCb = null;
+  const selected = new Set();
+
+  function fmtSize(n){
+    if(!n) return '—';
+    const u = ['B','KB','MB','GB'];
+    let i = 0, v = n;
+    while(v >= 1024 && i < u.length - 1){ v /= 1024; i++; }
+    return (i === 0 ? v : v.toFixed(1)) + ' ' + u[i];
+  }
+  function fmtDate(ts){
+    const d = new Date(ts * 1000);
+    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  }
+  function iconFor(e){
+    if(e.dir) return '<span class="fm-ico dir">▸</span>';
+    const map = {py:'◆', js:'◆', json:'◇', txt:'▤', md:'▤', zip:'▧', env:'▧', log:'▤'};
+    return '<span class="fm-ico">' + (map[e.ext] || '▤') + '</span>';
+  }
+  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  function renderCrumb(){
+    const parts = cwd ? cwd.split('/') : [];
+    let html = '<a href="#" data-path="">' + esc(I18N.root) + '</a>';
+    let acc = '';
+    parts.forEach(p => {
+      acc = acc ? acc + '/' + p : p;
+      html += '<span class="sep">/</span><a href="#" data-path="' + esc(acc) + '">' + esc(p) + '</a>';
+    });
+    crumb.innerHTML = html;
+    crumb.querySelectorAll('a').forEach(a => a.addEventListener('click', ev => {
+      ev.preventDefault();
+      load(a.dataset.path);
+    }));
+  }
+
+  function updateSelectionUi(){
+    const bar = $('.fm-selection');
+    const n = selected.size;
+    bar.hidden = n === 0;
+    $('.fm-sel-count').textContent = n + ' ' + I18N.selectedN;
+    const all = $('.fm-check-all');
+    const head = $('.fm-check-all-head');
+    const visible = entries.length;
+    const picked = entries.filter(e => selected.has(e.path)).length;
+    const allOn = visible > 0 && picked === visible;
+    const partial = picked > 0 && !allOn;
+    [all, head].forEach(el => {
+      if(!el) return;
+      el.checked = allOn;
+      el.indeterminate = partial;
+    });
+  }
+
+  function render(){
+    const q = searchEl.value.trim().toLowerCase();
+    const list = q ? entries.filter(e => e.name.toLowerCase().includes(q)) : entries;
+    if(!list.length){
+      body.innerHTML = '<tr><td colspan="5" class="empty">' + esc(I18N.empty) + '</td></tr>';
+      countEl.textContent = '0 ' + I18N.items;
+      updateSelectionUi();
+      return;
+    }
+    body.innerHTML = list.map(e => `
+      <tr data-path="${esc(e.path)}" data-dir="${e.dir}" data-name="${esc(e.name)}" class="${selected.has(e.path) ? 'is-selected' : ''}">
+        <td class="col-check"><input type="checkbox" class="fm-row-check" data-act="check" ${selected.has(e.path) ? 'checked' : ''}></td>
+        <td class="col-name">
+          <a href="#" class="fm-name ${e.dir ? 'is-dir' : ''}" data-act="open">
+            ${iconFor(e)}<span>${esc(e.name)}</span>
+          </a>
+        </td>
+        <td class="col-size muted">${e.dir ? '—' : fmtSize(e.size)}</td>
+        <td class="col-date muted">${fmtDate(e.mtime)}</td>
+        <td class="col-act right">
+          <div class="row-menu">
+            <button class="icon-btn dots" data-act="menu">⋮</button>
+            <div class="menu" hidden>
+              ${e.dir ? '' : `<button data-act="edit">${esc(I18N.edit)}</button>`}
+              ${e.ext === 'zip' ? `<button data-act="extract">${esc(I18N.extract)}</button>` : ''}
+              <button data-act="download">${esc(I18N.download)}</button>
+              <button data-act="rename">${esc(I18N.rename)}</button>
+              <button data-act="delete" class="danger-text">${esc(I18N.del)}</button>
+            </div>
+          </div>
+        </td>
+      </tr>`).join('');
+    countEl.textContent = list.length + ' ' + I18N.items;
+    updateSelectionUi();
+  }
+
+  async function load(path){
+    cwd = path || '';
+    renderCrumb();
+    try{
+      const r = await apiFetch(`/p/${PROJECT}/api/files?path=${encodeURIComponent(cwd)}`);
+      const d = await r.json();
+      entries = d.entries || [];
+    }catch(e){
+      // Swallowing this silently is what hid the bug: the list looked empty
+      // and nothing said why. Report it instead of pretending the folder is.
+      entries = [];
+      console.error('file list failed for', PROJECT, cwd, e);
+      if(window.__fmLastError !== String(e)){
+        window.__fmLastError = String(e);
+        alert(I18N.loadFailed + '\n' + e);
+      }
+    }
+    render();
+  }
+
+  body.addEventListener('click', async (ev) => {
+    const tr = ev.target.closest('tr[data-path]');
+    if(!tr) return;
+    if(ev.target.classList && ev.target.classList.contains('fm-row-check')){
+      ev.stopPropagation();
+      const p0 = tr.dataset.path;
+      if(selected.has(p0)) selected.delete(p0); else selected.add(p0);
+      tr.classList.toggle('is-selected', selected.has(p0));
+      updateSelectionUi();
+      return;
+    }
+    const btn = ev.target.closest('[data-act]');
+    if(!btn) return;
+    const act = btn.dataset.act;
+    const path = tr.dataset.path;
+    const isDir = tr.dataset.dir === 'true';
+
+    if(act === 'check'){
+      if(selected.has(path)) selected.delete(path); else selected.add(path);
+      tr.classList.toggle('is-selected', selected.has(path));
+      updateSelectionUi();
+      return;
+    }
+    if(act === 'extract'){
+      openModal(I18N.extractTitle, I18N.extractLabel, '', null, async (val) => {
+        const r = await apiFetch(`/p/${PROJECT}/api/extract`, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({path, dest: val})
+        });
+        const d = await r.json();
+        if(d.error) return alert(d.error);
+        load(cwd);
+      });
+      return;
+    }
+    if(act === 'menu'){
+      ev.stopPropagation();
+      const menu = btn.nextElementSibling;
+      root.querySelectorAll('.menu').forEach(m => { if(m !== menu) m.hidden = true; });
+      menu.hidden = !menu.hidden;
+      return;
+    }
+    if(act === 'open'){
+      ev.preventDefault();
+      if(isDir) load(path);
+      else window.location = `/p/${PROJECT}/edit?path=${encodeURIComponent(path)}`;
+      return;
+    }
+    if(act === 'edit'){ window.location = `/p/${PROJECT}/edit?path=${encodeURIComponent(path)}`; return; }
+    if(act === 'download'){ window.location = `/p/${PROJECT}/api/download?path=${encodeURIComponent(path)}`; return; }
+    if(act === 'rename'){
+      openModal(I18N.rename, I18N.fileName, tr.dataset.name, null, async (val) => {
+        const r = await apiFetch(`/p/${PROJECT}/api/rename`, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({path, name: val})
+        });
+        const d = await r.json();
+        if(d.error) return alert(d.error);
+        load(cwd);
+      });
+      return;
+    }
+    if(act === 'delete'){
+      if(!confirm(I18N.confirmDelete)) return;
+      const r = await apiFetch(`/p/${PROJECT}/api/delete`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({path})
+      });
+      const d = await r.json();
+      if(d.error) return alert(d.error);
+      load(cwd);
+      return;
+    }
+  });
+
+  document.addEventListener('click', () => {
+    root.querySelectorAll('.menu').forEach(m => m.hidden = true);
+  });
+  searchEl.addEventListener('input', render);
+
+  // ---- selection + compress
+  function toggleAll(checked){
+    selected.clear();
+    if(checked) entries.forEach(e => selected.add(e.path));
+    render();
+  }
+  $('.fm-check-all').addEventListener('change', e => toggleAll(e.target.checked));
+  $('.fm-check-all-head').addEventListener('change', e => toggleAll(e.target.checked));
+  $('.fm-btn-clear-sel').onclick = () => { selected.clear(); render(); };
+  $('.fm-btn-delete-sel').onclick = async () => {
+    if(!selected.size) return alert(I18N.nothingSelected);
+    const n = selected.size;
+    if(!confirm(I18N.confirmDeleteMany.replace('{n}', n))) return;
+    const paths = Array.from(selected);
+    let failed = 0;
+    for(const p0 of paths){
+      try{
+        const r = await apiFetch(`/p/${PROJECT}/api/delete`, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({path: p0})
+        });
+        const d = await r.json();
+        if(d.error) failed++;
+      }catch(e){ failed++; }
+    }
+    selected.clear();
+    load(cwd);
+    if(failed) alert(I18N.deleteFailed.replace('{n}', failed));
+  };
+  $('.fm-btn-compress').onclick = () => {
+    if(!selected.size) return alert(I18N.nothingSelected);
+    const base = cwd ? cwd.split('/').pop() : PROJECT;
+    openModal(I18N.compressTitle, I18N.compressLabel, base + '.zip', null, async (val) => {
+      const r = await apiFetch(`/p/${PROJECT}/api/compress`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({path: cwd, paths: Array.from(selected), name: val})
+      });
+      const d = await r.json();
+      if(d.error) return alert(d.error);
+      selected.clear();
+      load(cwd);
+    });
+  };
+
+  function openModal(title, label, value, textValue, cb){
+    modalTitle.textContent = title;
+    modalLabel.textContent = label;
+    modalInput.value = value || '';
+    modalInput.hidden = false;
+    if(textValue !== null && textValue !== undefined){
+      modalText.hidden = false;
+      modalText.value = textValue;
+    } else {
+      modalText.hidden = true;
+      modalText.value = '';
+    }
+    modalOk.textContent = I18N.create;
+    modalCb = cb;
+    modal.hidden = false;
+    setTimeout(() => modalInput.focus(), 60);
+  }
+  function closeModal(){ modal.hidden = true; modalCb = null; }
+
+  $('.fm-modal-close').onclick = closeModal;
+  $('.fm-modal-cancel').onclick = closeModal;
+  modal.addEventListener('click', e => { if(e.target === modal) closeModal(); });
+  modalOk.onclick = () => {
+    const v = modalInput.value.trim();
+    if(!v) return;
+    if(modalCb) modalCb(v, modalText.value);
+    closeModal();
+  };
+  modalInput.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){ e.preventDefault(); modalOk.click(); }
+    if(e.key === 'Escape') closeModal();
+  });
+
+  $('.fm-btn-folder').onclick = () => {
+    openModal(I18N.newFolder, I18N.folderName, '', null, async (val) => {
+      const r = await apiFetch(`/p/${PROJECT}/api/mkdir`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({path: cwd, name: val})
+      });
+      const d = await r.json();
+      if(d.error) return alert(d.error);
+      load(cwd);
+    });
+  };
+
+  $('.fm-btn-file').onclick = () => {
+    openModal(I18N.newFile, I18N.fileName, 'main.py', '', async (val, content) => {
+      const r = await apiFetch(`/p/${PROJECT}/api/newfile`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({path: cwd, name: val, content})
+      });
+      const d = await r.json();
+      if(d.error) return alert(d.error);
+      load(cwd);
+    });
+  };
+
+  const fileInput = $('.fm-file-input');
+  const folderInput = $('.fm-folder-input');
+  const uploadBar = $('.fm-upload-bar');
+  const uploadFill = $('.fm-upload-fill');
+  const uploadText = $('.fm-upload-text');
+
+  function sendUpload(fileList, withPaths){
+    if(!fileList.length) return;
+    const fd = new FormData();
+    fd.append('path', cwd);
+    fd.append('overwrite', '1');
+    for(const f of fileList){
+      fd.append('files', f);
+      // a folder pick always carries its relative path; loose files keep their bare name
+      fd.append('relpaths', withPaths ? (f.webkitRelativePath || f.name) : f.name);
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/p/${PROJECT}/api/upload`);
+    xhr.setRequestHeader('X-CSRF-Token', CSRF);
+    uploadBar.hidden = false;
+    uploadFill.style.width = '0%';
+    uploadText.textContent = I18N.uploading;
+    xhr.upload.onprogress = (e) => {
+      if(e.lengthComputable){
+        const pct = Math.round(e.loaded / e.total * 100);
+        uploadFill.style.width = pct + '%';
+        uploadText.textContent = I18N.uploading + ' ' + pct + '%';
+      }
+    };
+    xhr.onload = () => {
+      uploadBar.hidden = true;
+      uploadFill.style.width = '0%';
+      fileInput.value = '';
+      folderInput.value = '';
+      try{
+        const d = JSON.parse(xhr.responseText);
+        if(d.error) alert(d.error);
+      }catch(e){}
+      load(cwd);
+    };
+    xhr.onerror = () => { uploadBar.hidden = true; alert('upload failed'); };
+    xhr.send(fd);
+  }
+
+  // One button, one picker: choose files or a whole folder (or both in one go).
+  $('.fm-btn-upload').onclick = () => fileInput.click();
+  fileInput.addEventListener('change', () => {
+    if(!fileInput.files.length) return;
+    sendUpload(fileInput.files, false);
+  });
+  // Folders are reachable from the same picker on browsers that support it.
+  fileInput.addEventListener('click', () => {
+    if(!fileInput.dataset.folderHint){
+      fileInput.dataset.folderHint = '1';
+      fileInput.setAttribute('title', I18N.uploadFolderHint);
+    }
+  });
+  folderInput.addEventListener('change', () => sendUpload(folderInput.files, true));
+
+  // Drag and drop: files and folders both land in the current directory.
+  const dropZone = root;
+  ['dragenter','dragover'].forEach(ev => dropZone.addEventListener(ev, e => {
+    e.preventDefault(); dropZone.classList.add('fm-dragging');
+  }));
+  ['dragleave','drop'].forEach(ev => dropZone.addEventListener(ev, e => {
+    e.preventDefault();
+    if(ev === 'dragleave' && dropZone.contains(e.relatedTarget)) return;
+    dropZone.classList.remove('fm-dragging');
+  }));
+  dropZone.addEventListener('drop', async (e) => {
+    const items = e.dataTransfer.items;
+    if(items && items.length && items[0].webkitGetAsEntry){
+      const collected = [];
+      const walk = async (entry, prefix) => {
+        if(entry.isFile){
+          const file = await new Promise((res, rej) => entry.file(res, rej));
+          collected.push({file, path: prefix + entry.name});
+        } else if(entry.isDirectory){
+          const reader = entry.createReader();
+          const readAll = () => new Promise((res) => reader.readEntries(res, () => res([])));
+          let batch;
+          while((batch = await readAll()).length){
+            for(const child of batch) await walk(child, prefix + entry.name + '/');
+          }
+        }
+      };
+      for(const item of items){
+        const entry = item.webkitGetAsEntry();
+        if(entry) await walk(entry, '');
+      }
+      if(!collected.length) return;
+      const fd = new FormData();
+      fd.append('path', cwd);
+      fd.append('overwrite', '1');
+      for(const c of collected){
+        fd.append('files', c.file);
+        fd.append('relpaths', c.path);
+      }
+      uploadBar.hidden = false;
+      uploadFill.style.width = '0%';
+      uploadText.textContent = I18N.uploading;
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/p/${PROJECT}/api/upload`);
+    xhr.setRequestHeader('X-CSRF-Token', CSRF);
+      xhr.upload.onprogress = (ev2) => {
+        if(ev2.lengthComputable){
+          const pct = Math.round(ev2.loaded / ev2.total * 100);
+          uploadFill.style.width = pct + '%';
+          uploadText.textContent = I18N.uploading + ' ' + pct + '%';
+        }
+      };
+      xhr.onload = () => { uploadBar.hidden = true; load(cwd); };
+      xhr.onerror = () => { uploadBar.hidden = true; alert('upload failed'); };
+      xhr.send(fd);
+    } else if(e.dataTransfer.files.length){
+      sendUpload(e.dataTransfer.files, false);
+    }
+  });
+
+  // This markup sits in the page's content block, which base.html emits before
+  // the script that defines window.apiFetch. Calling load() here ran while
+  // apiFetch was still undefined, the throw was swallowed by load()'s catch,
+  // and the list stayed empty even though the API returned the files. Wait for
+  // the document to finish parsing, then load.
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', function(){ load(''); });
+  }else{
+    load('');
+  }
+})();
+</script>

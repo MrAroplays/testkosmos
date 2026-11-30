@@ -1,0 +1,612 @@
+{% extends "base.html" %}
+{% block title %}{{ t('dashboard') }} · {{ app_name }}{% endblock %}
+{% block content %}
+
+<section class="page-head">
+  <div>
+    <h1>{{ t('control_center') }}</h1>
+    <p class="muted">{{ t('control_center_sub') }}</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/monitor">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M3 17l4-6 3 4 4-8 3 5 4-3"/></svg>
+      {{ t('dash_open_monitor') }}
+    </a>
+    <a class="btn ghost" href="/alerts">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M12 3a6 6 0 0 0-6 6v4l-2 4h16l-2-4V9a6 6 0 0 0-6-6z"/><path d="M10 21h4"/></svg>
+      {{ t('dash_open_alerts') }}
+      <span class="badge err" id="head-alert-count" hidden></span>
+    </a>
+  </div>
+</section>
+
+{# ---- KPI row: every number comes from the backend, none is a placeholder ---- #}
+<section class="stats">
+  <div class="stat">
+    <div class="stat-top"><span class="stat-label">{{ t('dash_kpi_projects') }}</span><span class="stat-ico">◈</span></div>
+    <div class="stat-value" id="kpi-projects">{{ projects|length }}</div>
+    <div class="stat-foot">{{ t('in_workspace') }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-top"><span class="stat-label">{{ t('dash_kpi_running') }}</span><span class="stat-ico live">◉</span></div>
+    <div class="stat-value accent" id="kpi-running">{{ projects|selectattr('status','equalto','running')|list|length }}</div>
+    <div class="stat-foot">{{ t('active_processes') }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-top"><span class="stat-label">{{ t('dash_kpi_stopped') }}</span><span class="stat-ico">◦</span></div>
+    <div class="stat-value" id="kpi-stopped">{{ projects|rejectattr('status','equalto','running')|list|length }}</div>
+    <div class="stat-foot">{{ t('dash_kpi_projects') }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-top"><span class="stat-label">{{ t('dash_kpi_alerts') }}</span><span class="stat-ico">!</span></div>
+    <div class="stat-value" id="kpi-alerts">—</div>
+    <div class="stat-foot">{{ t('dash_open_alerts') }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-top"><span class="stat-label">{{ t('dash_kpi_schedules') }}</span><span class="stat-ico">⟳</span></div>
+    <div class="stat-value" id="kpi-schedules">—</div>
+    <div class="stat-foot" id="kpi-scheduler-state">{{ t('dash_scheduler') }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-top"><span class="stat-label">{{ t('dash_kpi_storage') }}</span><span class="stat-ico">▤</span></div>
+    <div class="stat-value small-value" id="kpi-storage">—</div>
+    <div class="stat-foot">{{ t('dash_kpi_storage') }}</div>
+  </div>
+</section>
+
+{# ---- host resources: real numbers, refreshed from /api/dashboard ---- #}
+<section class="panel resources">
+  <div class="panel-head">
+    <div>
+      <h2>{{ t('resources') }}</h2>
+      <p class="muted" id="host-platform">—</p>
+    </div>
+    <span class="chip" id="ticker-chip">—</span>
+  </div>
+  <div class="res-grid">
+    <div class="res">
+      <div class="res-head"><span>{{ t('cpu') }}</span><strong id="res-cpu">—</strong></div>
+      <div class="meter"><span id="res-cpu-bar"></span></div>
+    </div>
+    <div class="res">
+      <div class="res-head"><span>{{ t('memory') }}</span><strong id="res-mem">—</strong></div>
+      <div class="meter"><span id="res-mem-bar"></span></div>
+    </div>
+    <div class="res">
+      <div class="res-head"><span>{{ t('disk') }}</span><strong id="res-disk">—</strong></div>
+      <div class="meter"><span id="res-disk-bar"></span></div>
+    </div>
+  </div>
+</section>
+
+{# ---- charts: drawn from the ticker's real sample buffer ---- #}
+<section class="chart-grid">
+  <div class="panel chart-card">
+    <div class="chart-head">
+      <div>
+        <h2>{{ t('dash_chart_cpu') }}</h2>
+        <p class="muted" id="cpu-caption">—</p>
+      </div>
+      <div class="chart-legend"><span><i style="background:var(--accent-hi)"></i>{{ t('cpu') }}</span></div>
+    </div>
+    <div class="chart-wrap">
+      <svg id="chart-cpu" viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="chart-empty" id="chart-cpu-empty">{{ t('dash_chart_empty') }}</div>
+    </div>
+    <div class="chart-axis"><span id="cpu-axis-l">—</span><span id="cpu-axis-r">—</span></div>
+  </div>
+
+  <div class="panel chart-card">
+    <div class="chart-head">
+      <div>
+        <h2>{{ t('dash_chart_mem') }}</h2>
+        <p class="muted" id="mem-caption">—</p>
+      </div>
+      <div class="chart-legend"><span><i style="background:var(--accent-2)"></i>{{ t('memory') }}</span></div>
+    </div>
+    <div class="chart-wrap">
+      <svg id="chart-mem" viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="chart-empty" id="chart-mem-empty">{{ t('dash_chart_empty') }}</div>
+    </div>
+    <div class="chart-axis"><span id="mem-axis-l">—</span><span id="mem-axis-r">—</span></div>
+  </div>
+
+  <div class="panel chart-card">
+    <div class="chart-head">
+      <div>
+        <h2>{{ t('dash_chart_disk') }}</h2>
+        <p class="muted" id="disk-caption">—</p>
+      </div>
+      <div class="chart-legend"><span><i style="background:var(--warn)"></i>{{ t('disk') }}</span></div>
+    </div>
+    <div class="chart-wrap">
+      <svg id="chart-disk" viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="chart-empty" id="chart-disk-empty">{{ t('dash_chart_empty') }}</div>
+    </div>
+    <div class="chart-axis"><span id="disk-axis-l">—</span><span id="disk-axis-r">—</span></div>
+  </div>
+</section>
+
+{# ---- activity + alerts + schedules ---- #}
+<div class="two-col">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>{{ t('dash_activity') }}</h2>
+      <a class="btn ghost small" href="/monitor">{{ t('dash_view_all') }}</a>
+    </div>
+    <ul class="feed" id="feed-activity">
+      <li><span class="muted">{{ t('dash_no_activity') }}</span></li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>{{ t('dash_alerts') }}</h2>
+      <a class="btn ghost small" href="/alerts">{{ t('dash_view_all') }}</a>
+    </div>
+    <ul class="feed" id="feed-alerts">
+      <li><span class="muted">{{ t('dash_no_alerts') }}</span></li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>{{ t('dash_next_runs') }}</h2>
+      <span class="chip" id="sched-chip">—</span>
+    </div>
+    <ul class="feed" id="feed-schedules">
+      <li><span class="muted">{{ t('dash_no_schedules') }}</span></li>
+    </ul>
+  </section>
+</div>
+
+{# ---- projects ---- #}
+<section class="panel" id="projects">
+  <div class="panel-head">
+    <div>
+      <h2>{{ t('projects') }}</h2>
+      <p class="muted">{{ t('control_center_sub') }}</p>
+    </div>
+  </div>
+
+  <form action="/api/projects" method="post" class="create-row">
+    <div class="field">
+      <input name="name" placeholder="{{ t('project_name') }}" required pattern="[A-Za-z0-9_-]+" maxlength="50">
+      <span class="field-hint">{{ t('project_name_hint') }}</span>
+    </div>
+    <div class="field">
+      <select name="template">
+        <option value="">{{ t('template_none') }}</option>
+        {% for tpl in templates %}
+        <option value="{{ tpl.id }}">{{ tpl.label }}</option>
+        {% endfor %}
+      </select>
+      <span class="field-hint">{{ t('template_hint') }}</span>
+    </div>
+    <button class="btn primary">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M12 5v14M5 12h14"/></svg>
+      {{ t('new_project') }}
+    </button>
+  </form>
+
+  {% if projects %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('project') }}</th>
+          <th>{{ t('status') }}</th>
+          <th class="hide-sm">{{ t('dependencies') }}</th>
+          <th class="hide-sm">{{ t('autostart') }}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for p in projects %}
+        <tr>
+          <td>
+            <a class="row-link" href="/p/{{ p.name }}">
+              <span class="row-icon">◈</span>
+              <span>
+                <span class="row-name">{{ p.name }}</span>
+                <span class="row-meta"> · {{ p.files }} {{ t('files_count') }}</span>
+              </span>
+            </a>
+          </td>
+          <td><span class="badge {{ p.status }}"><span class="dot"></span>{{ t(p.status) if p.status == 'running' else t('stopped') }}</span></td>
+          <td class="hide-sm"><span class="badge {{ p.install }}">{{ p.install }}</span></td>
+          <td class="hide-sm">{% if p.autostart %}<span class="badge ok">{{ t('done') }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="right"><a class="btn ghost small" href="/p/{{ p.name }}">{{ t('open') }} →</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <span class="empty-mark" aria-hidden="true">+</span>
+    <h3>{{ t('empty_state_title') }}</h3>
+    <p class="muted">{{ t('empty_state_sub') }}</p>
+  </div>
+  {% endif %}
+</section>
+
+<section class="guide">
+  <div class="guide-head">
+    <h3>{{ t('guide_title') }}</h3>
+    <p class="muted">{{ t('guide_sub') }}</p>
+  </div>
+  <ol class="steps">
+    <li><span class="step-num">1</span><span>{{ t('step_upload') }}</span></li>
+    <li><span class="step-num">2</span><span>{{ t('step_install') }}</span></li>
+    <li><span class="step-num">3</span><span>{{ t('step_run') }}</span></li>
+  </ol>
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  'use strict';
+
+  var L = {
+    noActivity: {{ t('dash_no_activity')|tojson }},
+    noAlerts:   {{ t('dash_no_alerts')|tojson }},
+    noSched:    {{ t('dash_no_schedules')|tojson }},
+    chartEmpty: {{ t('dash_chart_empty')|tojson }},
+    avg:        {{ t('dash_avg')|tojson }},
+    peak:       {{ t('dash_peak')|tojson }},
+    windowLbl:  {{ t('dash_window')|tojson }},
+    schedOn:    {{ t('dash_scheduler_on')|tojson }},
+    schedOff:   {{ t('dash_scheduler_off')|tojson }},
+    cores:      {{ t('dash_cores')|tojson }},
+    load:       {{ t('dash_load')|tojson }},
+    platform:   {{ t('dash_platform')|tojson }},
+    tickerInt:  {{ t('dash_uptime_ticker')|tojson }}
+  };
+
+  var $ = function(id){ return document.getElementById(id); };
+
+  function setText(id, v){
+    var e = $(id);
+    if(e) e.textContent = v;
+  }
+  function setBar(id, pct, kind){
+    var e = $(id);
+    if(!e) return;
+    if(pct === null || pct === undefined || isNaN(pct)){
+      e.style.width = '0%';
+      e.className = '';
+      return;
+    }
+    e.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    e.className = kind || (pct >= 90 ? 'err' : pct >= 75 ? 'warn' : '');
+  }
+  // an unavailable measurement is an em dash, never a zero
+  function num(v, digits, suffix){
+    if(v === null || v === undefined || (typeof v === 'number' && isNaN(v))) return '—';
+    var n = Number(v);
+    if(!isFinite(n)) return '—';
+    return n.toFixed(digits === undefined ? 1 : digits) + (suffix || '');
+  }
+  function bytes(n){
+    if(n === null || n === undefined) return '—';
+    var u = ['B','KB','MB','GB','TB'], i = 0, v = Number(n);
+    if(!isFinite(v)) return '—';
+    while(v >= 1024 && i < u.length - 1){ v /= 1024; i++; }
+    return (i === 0 ? v.toFixed(0) : v.toFixed(1)) + ' ' + u[i];
+  }
+  function ago(ts){
+    if(!ts) return '—';
+    var s = Math.max(0, Math.floor(Date.now()/1000 - ts));
+    if(s < 60) return s + 's';
+    if(s < 3600) return Math.floor(s/60) + 'm';
+    if(s < 86400) return Math.floor(s/3600) + 'h';
+    return Math.floor(s/86400) + 'd';
+  }
+  function when(ts){
+    if(!ts) return '—';
+    try{
+      var d = new Date(ts * 1000);
+      return d.toLocaleString();
+    }catch(e){ return '—'; }
+  }
+  function el(tag, cls, text){
+    var e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+
+  // ---- a small line chart, drawn from real samples only -------------------
+  // A null sample is a gap, not a zero: the path breaks there instead of
+  // dropping to the floor, so "unknown" can never look like "idle".
+  function drawChart(svgId, emptyId, points, key, opts){
+    var svg = $(svgId), empty = $(emptyId);
+    if(!svg) return;
+    opts = opts || {};
+    var vals = [];
+    for(var i = 0; i < points.length; i++){
+      var v = points[i][key];
+      vals.push(v === null || v === undefined ? null : Number(v));
+    }
+    var real = vals.filter(function(v){ return v !== null && isFinite(v); });
+    if(real.length < 2){
+      svg.innerHTML = '';
+      if(empty) empty.hidden = false;
+      return;
+    }
+    if(empty) empty.hidden = true;
+
+    var W = 300, H = 100, pad = 2;
+    var max = opts.max !== undefined ? opts.max : Math.max.apply(null, real);
+    var min = opts.min !== undefined ? opts.min : 0;
+    if(max === min) max = min + 1;
+    // a little headroom so the peak is not glued to the top edge
+    if(opts.max === undefined) max = max + (max - min) * 0.12;
+
+    var n = vals.length;
+    function x(i){ return n <= 1 ? 0 : (i / (n - 1)) * W; }
+    function y(v){ return H - pad - ((v - min) / (max - min)) * (H - pad * 2); }
+
+    // split into runs of consecutive real values, so gaps stay gaps
+    var runs = [], cur = [];
+    for(var j = 0; j < n; j++){
+      if(vals[j] !== null && isFinite(vals[j])){ cur.push([j, vals[j]]); }
+      else if(cur.length){ runs.push(cur); cur = []; }
+    }
+    if(cur.length) runs.push(cur);
+
+    var color = opts.color || 'var(--accent-hi)';
+    var parts = [];
+    var gid = 'g-' + svgId;
+    parts.push('<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+               '<stop offset="0%" stop-color="' + color + '" stop-opacity=".30"/>' +
+               '<stop offset="100%" stop-color="' + color + '" stop-opacity="0"/></linearGradient></defs>');
+
+    runs.forEach(function(run){
+      if(run.length < 2) return;
+      var d = '', area = '';
+      run.forEach(function(p, k){
+        d += (k === 0 ? 'M' : 'L') + x(p[0]).toFixed(2) + ' ' + y(p[1]).toFixed(2) + ' ';
+      });
+      area = d + 'L' + x(run[run.length-1][0]).toFixed(2) + ' ' + H + ' L' + x(run[0][0]).toFixed(2) + ' ' + H + ' Z';
+      parts.push('<path d="' + area + '" fill="url(#' + gid + ')"/>');
+      parts.push('<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="1.6" ' +
+                 'stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>');
+    });
+
+    // the last real point gets a marker, so "now" is visible
+    for(var k = vals.length - 1; k >= 0; k--){
+      if(vals[k] !== null && isFinite(vals[k])){
+        parts.push('<circle cx="' + x(k).toFixed(2) + '" cy="' + y(vals[k]).toFixed(2) +
+                   '" r="2.2" fill="' + color + '"/>');
+        break;
+      }
+    }
+    svg.innerHTML = parts.join('');
+  }
+
+  function caption(points, key, suffix){
+    var real = [];
+    for(var i = 0; i < points.length; i++){
+      var v = points[i][key];
+      if(v !== null && v !== undefined && isFinite(Number(v))) real.push(Number(v));
+    }
+    if(!real.length) return '—';
+    var sum = real.reduce(function(a, b){ return a + b; }, 0);
+    var avg = sum / real.length;
+    var peak = Math.max.apply(null, real);
+    return L.avg + ' ' + avg.toFixed(1) + (suffix||'') + ' · ' + L.peak + ' ' + peak.toFixed(1) + (suffix||'');
+  }
+
+  function windowLabel(points){
+    if(!points || points.length < 2) return '—';
+    var span = points[points.length-1].t - points[0].t;
+    if(span < 60) return Math.round(span) + 's';
+    if(span < 3600) return Math.round(span/60) + 'm';
+    return (span/3600).toFixed(1) + 'h';
+  }
+
+  // ---- renderers ---------------------------------------------------------
+  function renderHost(d){
+    var h = d.host || {};
+    setText('res-cpu', num(h.cpu_percent, 1, '%'));
+    setBar('res-cpu-bar', h.cpu_percent);
+
+    if(h.memory_used_mb !== null && h.memory_total_mb !== null){
+      setText('res-mem', (h.memory_used_mb/1024).toFixed(1) + ' / ' + (h.memory_total_mb/1024).toFixed(1) + ' GB');
+    }else{
+      setText('res-mem', '—');
+    }
+    setBar('res-mem-bar', h.memory_percent);
+
+    if(h.disk_used_gb !== null && h.disk_total_gb !== null){
+      setText('res-disk', h.disk_used_gb.toFixed(1) + ' / ' + h.disk_total_gb.toFixed(1) + ' GB');
+    }else{
+      setText('res-disk', '—');
+    }
+    setBar('res-disk-bar', h.disk_percent);
+
+    var bits = [];
+    if(h.cores) bits.push(h.cores + ' ' + L.cores);
+    if(h.platform) bits.push(L.platform + ': ' + h.platform);
+    if(h.load_average && h.load_average.length){
+      bits.push(L.load + ': ' + h.load_average.join(' / '));
+    }
+    setText('host-platform', bits.join(' · ') || '—');
+  }
+
+  function renderCounts(d){
+    var c = d.counts || {};
+    setText('kpi-projects', c.projects !== undefined ? c.projects : '—');
+    setText('kpi-running', c.running !== undefined ? c.running : '—');
+    setText('kpi-stopped', c.stopped !== undefined ? c.stopped : '—');
+    setText('kpi-alerts', c.alerts_open !== undefined ? c.alerts_open : '—');
+    setText('kpi-schedules', c.schedules_enabled !== undefined ? c.schedules_enabled : '—');
+    setText('kpi-storage', bytes(c.projects_bytes));
+
+    var badge = $('head-alert-count');
+    if(badge){
+      if(c.alerts_open > 0){ badge.hidden = false; badge.textContent = c.alerts_open; }
+      else{ badge.hidden = true; badge.textContent = ''; }
+    }
+
+    var t = d.ticker || {};
+    var chip = $('ticker-chip');
+    if(chip){
+      chip.textContent = (t.running ? L.schedOn : L.schedOff) +
+        (t.interval ? ' · ' + t.interval + 's' : '');
+      chip.className = 'chip ' + (t.running ? 'ok' : 'err');
+    }
+    setText('kpi-scheduler-state', t.running ? L.schedOn : L.schedOff);
+    var sc = $('sched-chip');
+    if(sc){
+      sc.textContent = (c.schedules_enabled || 0) + ' / ' + (c.schedules || 0);
+      sc.className = 'chip' + (c.schedules_enabled ? ' ok' : '');
+    }
+  }
+
+  function renderCharts(d){
+    var pts = d.history || [];
+    drawChart('chart-cpu', 'chart-cpu-empty', pts, 'cpu', {max:100, color:'var(--accent-hi)'});
+    drawChart('chart-mem', 'chart-mem-empty', pts, 'mem', {max:100, color:'var(--accent-2)'});
+    drawChart('chart-disk', 'chart-disk-empty', pts, 'disk', {max:100, color:'var(--warn)'});
+
+    setText('cpu-caption', caption(pts, 'cpu', '%'));
+    setText('mem-caption', caption(pts, 'mem', '%'));
+    setText('disk-caption', caption(pts, 'disk', '%'));
+
+    var w = windowLabel(pts);
+    var lbl = L.windowLbl.replace('{n}', w);
+    setText('cpu-axis-l', lbl);
+    setText('mem-axis-l', lbl);
+    setText('disk-axis-l', lbl);
+    setText('cpu-axis-r', 'now');
+    setText('mem-axis-r', 'now');
+    setText('disk-axis-r', 'now');
+  }
+
+  function renderActivity(d){
+    var host = $('feed-activity');
+    if(!host) return;
+    host.innerHTML = '';
+    var items = d.activity || [];
+    if(!items.length){
+      var li = el('li');
+      li.appendChild(el('span', 'muted', L.noActivity));
+      host.appendChild(li);
+      return;
+    }
+    items.forEach(function(a){
+      var li = el('li');
+      var main = el('div', 'feed-main');
+      var title = el('div', 'feed-title');
+      title.appendChild(el('span', '', a.project || '—'));
+      var st = (a.status || '').toLowerCase();
+      var cls = st === 'ok' ? 'ok' : st === 'failed' || st === 'error' ? 'err' : 'warn';
+      title.appendChild(el('span', 'badge ' + cls, a.status || '—'));
+      title.appendChild(el('span', 'muted', a.action || ''));
+      main.appendChild(title);
+      if(a.detail) main.appendChild(el('div', 'feed-meta', a.detail));
+      li.appendChild(main);
+      li.appendChild(el('span', 'feed-time', ago(a.at)));
+      host.appendChild(li);
+    });
+  }
+
+  function renderAlerts(d){
+    var host = $('feed-alerts');
+    if(!host) return;
+    host.innerHTML = '';
+    var items = d.alerts || [];
+    if(!items.length){
+      var li = el('li');
+      li.appendChild(el('span', 'muted', L.noAlerts));
+      host.appendChild(li);
+      return;
+    }
+    items.forEach(function(a){
+      var li = el('li');
+      var main = el('div', 'feed-main');
+      var title = el('div', 'feed-title');
+      var sev = (a.severity || '').toLowerCase();
+      var cls = sev === 'critical' ? 'err' : sev === 'warn' ? 'warn' : 'info';
+      title.appendChild(el('span', 'badge ' + cls, a.kind || '—'));
+      title.appendChild(el('span', '', a.project || '—'));
+      if(a.open) title.appendChild(el('span', 'chip err', 'open'));
+      main.appendChild(title);
+      if(a.message) main.appendChild(el('div', 'feed-meta', a.message));
+      li.appendChild(main);
+      li.appendChild(el('span', 'feed-time', ago(a.created_at)));
+      host.appendChild(li);
+    });
+  }
+
+  function renderSchedules(d){
+    var host = $('feed-schedules');
+    if(!host) return;
+    host.innerHTML = '';
+    var items = d.schedules || [];
+    if(!items.length){
+      var li = el('li');
+      li.appendChild(el('span', 'muted', L.noSched));
+      host.appendChild(li);
+      return;
+    }
+    items.forEach(function(s){
+      var li = el('li');
+      var main = el('div', 'feed-main');
+      var title = el('div', 'feed-title');
+      title.appendChild(el('span', '', s.project || '—'));
+      title.appendChild(el('span', 'chip', s.kind || ''));
+      title.appendChild(el('span', 'muted mono', s.spec || ''));
+      main.appendChild(title);
+      if(s.next_run_at){
+        main.appendChild(el('div', 'feed-meta', when(s.next_run_at)));
+      }
+      li.appendChild(main);
+      li.appendChild(el('span', 'feed-time', s.label || ''));
+      host.appendChild(li);
+    });
+  }
+
+  // ---- the poll: one request, one render, no re-render when hidden --------
+  var busy = false;
+  var timer = null;
+  var INTERVAL = 5000;
+
+  function tick(){
+    if(busy || document.hidden) return;
+    busy = true;
+    fetch('/api/dashboard', {credentials:'same-origin'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if(!d) return;
+        renderHost(d);
+        renderCounts(d);
+        renderCharts(d);
+        renderActivity(d);
+        renderAlerts(d);
+        renderSchedules(d);
+      })
+      .catch(function(){})
+      .then(function(){ busy = false; });
+  }
+
+  tick();
+  timer = setInterval(tick, INTERVAL);
+
+  // pause while the tab is hidden, resume immediately on return
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden){
+      if(timer){ clearInterval(timer); timer = null; }
+    }else{
+      tick();
+      if(!timer) timer = setInterval(tick, INTERVAL);
+    }
+  });
+})();
+</script>
+{% endblock %}

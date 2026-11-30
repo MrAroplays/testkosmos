@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · {{ t('deploys_title') }} · {{ app_name }}{% endblock %}
+{% block crumb %}<a href="/">{{ t('projects') }}</a> <span>/</span> <a href="/p/{{ name }}">{{ name }}</a> <span>/</span> {{ t('deploys_title') }}{% endblock %}
+{% block content %}
+
+<section class="page-head">
+  <div>
+    <h1>{{ t('deploys_title') }}</h1>
+    <p class="muted">{{ t('deploys_sub') }}</p>
+  </div>
+  <div class="head-actions">
+    <span class="badge big {{ status }}"><span class="dot"></span>{{ t('running') if status == 'running' else t('stopped') }}</span>
+    <a class="btn ghost" href="/p/{{ name }}">{{ t('back_to_project') }}</a>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>{{ t('deploys_title') }}</h2>
+    <div class="console-actions">
+      <span class="badge">{{ summary.total }} {{ t('events') }}</span>
+      {% if summary.failed %}<span class="badge err">{{ summary.failed }} {{ t('failed') }}</span>{% endif %}
+      <form method="post" action="/p/{{ name }}/api/deploys/clear" class="inline-form" id="clear-form">
+        <button class="btn ghost small" type="submit">{{ t('clear') }}</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="filter-bar">
+    <input id="f-q" placeholder="{{ t('search') }}" autocomplete="off">
+    <select id="f-kind">
+      <option value="">{{ t('all_kinds') }}</option>
+      <option value="start">start</option>
+      <option value="stop">stop</option>
+      <option value="restart">restart</option>
+      <option value="crash">crash</option>
+      <option value="install">install</option>
+      <option value="clone">clone</option>
+      <option value="pull">pull</option>
+      <option value="backup">backup</option>
+      <option value="restore">restore</option>
+      <option value="env">env</option>
+      <option value="template">template</option>
+    </select>
+    <select id="f-status">
+      <option value="">{{ t('all_statuses') }}</option>
+      <option value="ok">ok</option>
+      <option value="failed">failed</option>
+      <option value="running">running</option>
+      <option value="info">info</option>
+    </select>
+  </div>
+
+  <div id="deploy-list">
+    {% if events %}
+    <table class="table" id="deploy-table">
+      <thead><tr><th>{{ t('time') }}</th><th>{{ t('kind') }}</th><th>{{ t('status') }}</th><th>{{ t('message') }}</th></tr></thead>
+      <tbody>
+      {% for e in events %}
+        <tr class="deploy-row" data-kind="{{ e.kind }}" data-status="{{ e.status }}">
+          <td class="nowrap">{{ e.time }}</td>
+          <td><span class="chip">{{ e.kind }}</span></td>
+          <td><span class="badge {{ 'ok' if e.status in ('ok','running') else ('err' if e.status == 'failed' else '') }}">{{ e.status }}</span></td>
+          <td>
+            {{ e.message }}
+            {% if e.detail %}<details><summary class="muted small">{{ t('details') }}</summary><pre class="mini-pre">{{ e.detail }}</pre></details>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted" id="empty-note">{{ t('no_history') }}</p>
+    {% endif %}
+  </div>
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  const q = document.getElementById('f-q');
+  const kind = document.getElementById('f-kind');
+  const st = document.getElementById('f-status');
+  const rows = () => document.querySelectorAll('.deploy-row');
+
+  function apply(){
+    const needle = (q.value || '').toLowerCase();
+    let shown = 0;
+    rows().forEach(row => {
+      const text = row.textContent.toLowerCase();
+      const okQ = !needle || text.includes(needle);
+      const okK = !kind.value || row.dataset.kind === kind.value;
+      const okS = !st.value || row.dataset.status === st.value;
+      const visible = okQ && okK && okS;
+      row.style.display = visible ? '' : 'none';
+      if(visible) shown++;
+    });
+    const note = document.getElementById('empty-note');
+    if(note) note.hidden = shown > 0;
+  }
+  [q, kind, st].forEach(el => { if(el) el.addEventListener('input', apply); });
+
+  const clearForm = document.getElementById('clear-form');
+  if(clearForm) clearForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if(!confirm('{{ t('confirm_clear_history') }}')) return;
+    await apiFetch('/p/{{ name }}/api/deploys/clear', {method: 'POST'});
+    location.reload();
+  });
+})();
+</script>
+{% endblock %}

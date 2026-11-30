@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+{% block title %}{{ t('schedules_title') }} — {{ name }}{% endblock %}
+{% block crumb %}{{ name }} / {{ t('schedules_title') }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ t('schedules_title') }}</h1>
+  <div class="btn-row">
+    <a class="btn ghost" href="{{ url_for('project', name=name) }}">← {{ name }}</a>
+    <a class="btn ghost" href="{{ url_for('monitor_page') }}">{{ t('tool_monitor') }}</a>
+  </div>
+</div>
+
+{% with msgs = get_flashed_messages() %}
+  {% if msgs %}<div class="flash">{% for m in msgs %}<div>{{ m }}</div>{% endfor %}</div>{% endif %}
+{% endwith %}
+
+{% if not ticker_running %}
+<div class="warn-line">⚠ {{ t('schedule_ticker_off') }}</div>
+{% endif %}
+
+{# ------------------------------------------------------------------ new schedule #}
+<section class="card">
+  <h2>{{ t('schedule_new') }}</h2>
+  <form method="post" action="{{ url_for('create_schedule', name=name) }}" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>{{ t('schedule_label') }}
+      <input type="text" name="label" maxlength="120" placeholder="nightly">
+    </label>
+    <label>{{ t('schedule_kind') }}
+      <select name="kind" id="kind-select">
+        <option value="once">{{ t('schedule_once') }}</option>
+        <option value="interval">{{ t('schedule_interval') }}</option>
+        <option value="cron">{{ t('schedule_cron') }}</option>
+      </select>
+    </label>
+    <label>{{ t('schedule_spec') }}
+      <input type="text" name="spec" id="spec-input" required
+             placeholder="2026-11-30T14:30">
+    </label>
+    <label>{{ t('schedule_entry') }}
+      <input type="text" name="entry" maxlength="260" placeholder="{{ entry }}">
+    </label>
+    <label class="check">
+      <input type="checkbox" name="enabled" value="1" checked> {{ t('schedule_enabled') }}
+    </label>
+    <div class="btn-row">
+      <button class="btn" type="submit">{{ t('save') }}</button>
+    </div>
+  </form>
+  <p class="muted small">{{ t('schedule_spec_hint') }}</p>
+</section>
+
+{# ------------------------------------------------------------------ list #}
+<section class="card">
+  <h2>{{ t('tool_schedules') }}</h2>
+  {% if not schedules %}
+    <p class="muted">{{ t('schedule_none') }}</p>
+  {% else %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>{{ t('schedule_label') }}</th>
+        <th>{{ t('schedule_kind') }}</th>
+        <th>{{ t('schedule_spec') }}</th>
+        <th>{{ t('schedule_next') }}</th>
+        <th>{{ t('schedule_last') }}</th>
+        <th>{{ t('schedule_enabled') }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for s in schedules %}
+      <tr>
+        <td class="muted">{{ s.id }}</td>
+        <td>{{ s.name or '—' }}</td>
+        <td><span class="chip">{{ s.kind }}</span></td>
+        <td><code>{{ s.spec }}</code></td>
+        <td class="mono" data-ts="{{ s.next_run_at or '' }}">
+          {{ s.next_run_at and s.next_run_at|int|datetime or t('schedule_never') }}
+        </td>
+        <td class="mono" data-ts="{{ s.last_run_at or '' }}">
+          {% if s.last_run_at %}
+            {{ s.last_run_at|int|datetime }}
+            <span class="chip {{ 'ok' if s.last_status == 'started' else 'bad' }}">{{ s.last_status }}</span>
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          {% if s.running %}<span class="chip warn">{{ t('running') }}</span>{% endif %}
+          <form method="post" action="{{ url_for('update_schedule', name=name, sid=s.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="toggle">
+            <button class="btn tiny ghost" type="submit">
+              {{ t('disable') if s.enabled else t('enable') }}
+            </button>
+          </form>
+        </td>
+        <td class="row-actions">
+          <button class="btn tiny" data-run="{{ s.id }}">{{ t('schedule_run_now') }}</button>
+          <form method="post" action="{{ url_for('update_schedule', name=name, sid=s.id) }}" class="inline"
+                onsubmit="return confirm('{{ t('confirm_delete') }}')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="delete">
+            <button class="btn tiny ghost danger" type="submit">{{ t('delete') }}</button>
+          </form>
+        </td>
+      </tr>
+      <tr class="edit-row">
+        <td colspan="8">
+          <details>
+            <summary class="muted small">{{ t('edit') }}</summary>
+            <form method="post" action="{{ url_for('update_schedule', name=name, sid=s.id) }}" class="form-grid">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="save">
+              <label>{{ t('schedule_label') }}
+                <input type="text" name="label" value="{{ s.name }}" maxlength="120">
+              </label>
+              <label>{{ t('schedule_kind') }}
+                <select name="kind">
+                  {% for k in ['once', 'interval', 'cron'] %}
+                  <option value="{{ k }}" {% if s.kind == k %}selected{% endif %}>{{ t('schedule_' ~ k) }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              <label>{{ t('schedule_spec') }}
+                <input type="text" name="spec" value="{{ s.spec }}" required>
+              </label>
+              <label>{{ t('schedule_entry') }}
+                <input type="text" name="entry" value="{{ s.entry }}" maxlength="260">
+              </label>
+              <label class="check">
+                <input type="checkbox" name="enabled" value="1" {% if s.enabled %}checked{% endif %}>
+                {{ t('schedule_enabled') }}
+              </label>
+              <div class="btn-row"><button class="btn" type="submit">{{ t('save') }}</button></div>
+            </form>
+          </details>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <pre id="run-out" class="console" hidden></pre>
+</section>
+
+{# ------------------------------------------------------------------ restart policy #}
+<section class="card">
+  <h2>{{ t('policy_title') }}</h2>
+  <form method="post" action="{{ url_for('save_policy', name=name) }}" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>{{ t('policy_mode') }}
+      <select name="mode">
+        {% for m in ['never', 'on_failure', 'always'] %}
+        <option value="{{ m }}" {% if policy.mode == m %}selected{% endif %}>{{ t('policy_' ~ m) }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>{{ t('policy_delay') }}
+      <input type="number" name="delay_seconds" min="0" max="300" step="0.5"
+             value="{{ policy.delay_seconds }}">
+    </label>
+    <label>{{ t('policy_max') }}
+      <input type="number" name="max_attempts" min="0" max="100" step="1"
+             value="{{ policy.max_attempts }}">
+    </label>
+    <label>{{ t('policy_window') }}
+      <input type="number" name="window_seconds" min="0" step="10"
+             value="{{ policy.window_seconds }}">
+    </label>
+    <div class="btn-row"><button class="btn" type="submit">{{ t('save') }}</button></div>
+  </form>
+  <p class="muted small">{{ t('policy_hint') }}</p>
+
+  {% if attempts %}
+  <h3>{{ t('policy_attempts') }}</h3>
+  <table class="table compact">
+    <thead><tr><th>{{ t('time') }}</th><th>{{ t('schedule_run_status') }}</th><th>exit</th><th></th></tr></thead>
+    <tbody>
+      {% for a in attempts %}
+      <tr>
+        <td class="mono">{{ a.attempted_at|int|datetime }}</td>
+        <td><span class="chip {{ 'ok' if a.outcome == 'attempted' else 'bad' }}">{{ a.outcome }}</span></td>
+        <td class="mono">{{ a.exit_code if a.exit_code is not none else '—' }}</td>
+        <td class="muted small">{{ a.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+{# ------------------------------------------------------------------ history #}
+<section class="card">
+  <h2>{{ t('schedule_history') }}</h2>
+  {% if not runs %}
+    <p class="muted">{{ t('alerts_none') }}</p>
+  {% else %}
+  <table class="table compact">
+    <thead>
+      <tr>
+        <th>#</th><th>{{ t('schedule_label') }}</th><th>{{ t('time') }}</th>
+        <th>{{ t('schedule_run_status') }}</th><th>exit</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in runs %}
+      <tr>
+        <td class="muted">{{ r.id }}</td>
+        <td>{{ r.schedule_id }}</td>
+        <td class="mono">{{ r.started_at|int|datetime }}</td>
+        <td><span class="chip {{ 'ok' if r.status == 'started' else ('warn' if r.status == 'skipped' else 'bad') }}">{{ r.status }}</span></td>
+        <td class="mono">{{ r.exit_code if r.exit_code is not none else '—' }}</td>
+        <td class="muted small">{{ r.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<script>
+(function(){
+  var token = document.querySelector('meta[name="csrf-token"]').content;
+  var out = document.getElementById('run-out');
+
+  // the spec placeholder follows the chosen kind, so the field is never a
+  // guessing game
+  var kind = document.getElementById('kind-select');
+  var spec = document.getElementById('spec-input');
+  var hints = {
+    once: '2026-11-30T14:30',
+    interval: '3600',
+    cron: '0 3 * * *'
+  };
+  kind.addEventListener('change', function(){
+    spec.placeholder = hints[kind.value] || '';
+  });
+
+  document.querySelectorAll('[data-run]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      btn.disabled = true;
+      out.hidden = false;
+      out.textContent = '…';
+      fetch('{{ url_for("schedules_page", name=name) }}/' + btn.dataset.run + '/run', {
+        method: 'POST',
+        headers: {'X-CSRFToken': token, 'Content-Type': 'application/json'},
+        body: '{}'
+      }).then(function(r){ return r.json().then(function(j){ return {s:r.status, j:j}; }); })
+        .then(function(res){
+          out.textContent = (res.s === 409)
+            ? (res.j.error || 'already running')
+            : ('status: ' + (res.j.status || '?') + '\n' + (res.j.detail || ''));
+          if (res.s === 200) { setTimeout(function(){ location.reload(); }, 900); }
+        })
+        .catch(function(e){ out.textContent = 'request failed: ' + e; })
+        .finally(function(){ btn.disabled = false; });
+    });
+  });
+})();
+</script>
+{% endblock %}
